@@ -39,6 +39,9 @@
                     {% endif %}
                     {{moteur.label}}
                 </h5>
+                {% if moteur.id %}
+                <button type="button" class="btn btn-danger" onclick="if(confirm('Supprimer ce moteur et son historique ?')){window.location.href='{{ url("silo_moteur_delete", {'id': moteur.id}) }}';}">Supprimer</button>
+                {% endif %}
             </div>
 
             <div class="row" style="min-height: 1.5rem;">

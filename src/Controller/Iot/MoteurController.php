@@ -211,15 +211,20 @@ class MoteurController extends CommonController
         ));
     }
 
-    #[Route(path: '/silo/moteur/{id}/delete', name: 'siloo_moteur_delete')]
-    public function deleteAction($id, Request $request)
+    #[Route(path: '/silo/moteur/{id}/delete', name: 'silo_moteur_delete')]
+    public function siloMoteurDelete($id, Request $request)
     {
-
+        $this->check_user($request);
         $em = $this->getDoctrine()->getManager();
-        $cotation= $em->getRepository(Moteur::class)->find($id);
 
-        $em->remove($cotation);
-        $em->flush();
+        $moteur = $em->getRepository(Moteur::class)->find($id);
+        if ($moteur && $moteur->company == $this->company) {
+            $em->createQuery('DELETE FROM App\Entity\Iot\MoteurHist h WHERE h.moteur = :moteur')
+                ->setParameter('moteur', $moteur)
+                ->execute();
+            $em->remove($moteur);
+            $em->flush();
+        }
 
         return $this->redirectToRoute('silo_moteurs');
     }

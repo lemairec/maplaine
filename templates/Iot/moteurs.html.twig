@@ -24,6 +24,7 @@
                         <a href="{{ url("silo_moteur", {'id': moteur.id}) }}">{{moteur.label}}
                         </a>
                     </h5>
+                    <a href="{{ url("silo_moteur_delete", {'id': moteur.id}) }}" onclick="return confirm('Supprimer ce moteur et son historique ?');">Supprimer</a>
                 </div>
 
                 <div class="row" style="min-height: 1.5rem;">
@@ -114,6 +115,9 @@
                     </div>
                     <div class="col-md-2">
                          {{moteur.last_temperature | showUnity("°C") }}
+                    </div>
+                    <div class="col-md-2">
+                        <a href="{{ url("silo_moteur_delete", {'id': moteur.id}) }}" onclick="return confirm('Supprimer ce moteur et son historique ?');">Supprimer</a>
                     </div>
                 </div>
 
