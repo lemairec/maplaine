@@ -48,9 +48,9 @@ class MoteurController extends CommonController
         }
         
         if($moteur->desired){
-            return "\$MOT".$no.";ON";
+            return "\$M".$no.";Y";
         } else {
-            return "\$MOT".$no.";OFF";
+            return "\$M".$no.";N";
         }
         
     }
@@ -64,6 +64,10 @@ class MoteurController extends CommonController
         $m2 = $request->query->get("m2");
         $m3 = $request->query->get("m3");
         $m4 = $request->query->get("m4");
+        $m5 = $request->query->get("m5");
+        $m6 = $request->query->get("m6");
+        $m7 = $request->query->get("m7");
+        $m8 = $request->query->get("m8");
         $balise_str = $request->query->get("balise");
         $company_str = $request->query->get("company");
 
@@ -89,6 +93,19 @@ class MoteurController extends CommonController
         if($m4 != NULL){
             $str = $str."\n".$this->getMoteur($em,$m4,$balise_str,"_4", $company, $temp);
         }
+        if($m5 != NULL){
+            $str = $str."\n".$this->getMoteur($em,$m5,$balise_str,"_5", $company, $temp);
+        }
+        if($m6 != NULL){
+            $str = $str."\n".$this->getMoteur($em,$m6,$balise_str,"_6", $company, $temp);
+        }
+        if($m7 != NULL){
+            $str = $str."\n".$this->getMoteur($em,$m7,$balise_str,"_7", $company, $temp);
+        }
+        if($m8 != NULL){
+            $str = $str."\n".$this->getMoteur($em,$m8,$balise_str,"_8", $company, $temp);
+        }
+
 
         return new Response($str);
     }
