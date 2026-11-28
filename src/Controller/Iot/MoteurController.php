@@ -24,7 +24,7 @@ use App\Form\Iot\MoteurType;
 class MoteurController extends CommonController
 {
     public function getMoteur($em, $on_off, $balise_str, $no, $company, $temp){
-        $moteur = $em->getRepository(Moteur::class)->getOrCreate($company, $balise_str.$no);
+        $moteur = $em->getRepository(Moteur::class)->getOrCreate($company, $balise_str."_".$no);
         $moteur->my_last_value = $on_off;
         $moteur->last_update = new DateTime();
         $moteur->last_temperature = $temp;
@@ -82,28 +82,28 @@ class MoteurController extends CommonController
         $temp = $request->query->get("temp");
         
         if($m1 != NULL){
-            $str = $this->getMoteur($em,$m1,$balise_str,"_1", $company, $temp);
+            $str = $this->getMoteur($em,$m1,$balise_str,"1", $company, $temp);
         }
         if($m2 != NULL){
-            $str = $str."\n".$this->getMoteur($em,$m2,$balise_str,"_2", $company, $temp);
+            $str = $str."\n".$this->getMoteur($em,$m2,$balise_str,"2", $company, $temp);
         }
         if($m3 != NULL){
-            $str = $str."\n".$this->getMoteur($em,$m3,$balise_str,"_3", $company, $temp);
+            $str = $str."\n".$this->getMoteur($em,$m3,$balise_str,"3", $company, $temp);
         }
         if($m4 != NULL){
-            $str = $str."\n".$this->getMoteur($em,$m4,$balise_str,"_4", $company, $temp);
+            $str = $str."\n".$this->getMoteur($em,$m4,$balise_str,"4", $company, $temp);
         }
         if($m5 != NULL){
-            $str = $str."\n".$this->getMoteur($em,$m5,$balise_str,"_5", $company, $temp);
+            $str = $str."\n".$this->getMoteur($em,$m5,$balise_str,"5", $company, $temp);
         }
         if($m6 != NULL){
-            $str = $str."\n".$this->getMoteur($em,$m6,$balise_str,"_6", $company, $temp);
+            $str = $str."\n".$this->getMoteur($em,$m6,$balise_str,"6", $company, $temp);
         }
         if($m7 != NULL){
-            $str = $str."\n".$this->getMoteur($em,$m7,$balise_str,"_7", $company, $temp);
+            $str = $str."\n".$this->getMoteur($em,$m7,$balise_str,"7", $company, $temp);
         }
         if($m8 != NULL){
-            $str = $str."\n".$this->getMoteur($em,$m8,$balise_str,"_8", $company, $temp);
+            $str = $str."\n".$this->getMoteur($em,$m8,$balise_str,"8", $company, $temp);
         }
 
 
