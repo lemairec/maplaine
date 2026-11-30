@@ -182,7 +182,7 @@ class MoteurController extends CommonController
         $moteur_hists = $em->getRepository(MoteurHist::class)->getForMoteur($moteur, $duree);
         $chartjs_temp_ext = ['annee'=> 'temp_ext', 'data' => [], 'color' => "red", 'hidden' => false];
         foreach($moteur_hists as $moteur_hist){
-            $chartjs_temp_ext['data'][] = ['date' => $moteur_hist->datetime->format("Y-m-d H:i:s"), 'value' => $moteur_hist->temp_ext, 'name' => "" ];
+            $chartjs_temp_ext['data'][] = ['date' => $moteur_hist->datetime->format("Y-m-d H:i:s"), 'value' => $moteur_hist->temp_ext > -50 ? $moteur_hist->temp_ext : null, 'name' => "" ];
             
         }
 

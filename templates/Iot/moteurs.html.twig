@@ -48,7 +48,7 @@
                 {% set is_auto = moteur.getMode() == 'auto' %}
                 <div class="mt-grid"{% if not is_auto %} style="grid-template-columns:repeat(2, 1fr)"{% endif %}>
                     <div>
-                        <div class="v">{{ moteur.last_temperature | showUnity("°C", 1) }}</div>
+                        <div class="v">{{ moteur.isSondeExtOk() ? (moteur.last_temperature | showUnity("°C", 1)) : "-" }}</div>
                         <div class="l">T° ext</div>
                     </div>
                     {% if is_auto %}
@@ -105,7 +105,7 @@
                     <td><a href="{{ url("silo_moteur", {'id': moteur.id}) }}">{{ moteur.name }}</a></td>
                     <td>{{ m.status(moteur) }}</td>
                     <td>{{ moteur.last_update | showDatetime }}</td>
-                    <td class="text-right">{{ moteur.last_temperature | showUnity("°C", 1) }}</td>
+                    <td class="text-right">{{ moteur.isSondeExtOk() ? (moteur.last_temperature | showUnity("°C", 1)) : "-" }}</td>
                     <td class="text-right">
                         <a class="text-danger" href="{{ url("silo_moteur_delete", {'id': moteur.id}) }}"
                            onclick="return confirm('Supprimer ce moteur et son historique ?');">Supprimer</a>

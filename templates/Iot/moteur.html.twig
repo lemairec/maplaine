@@ -64,7 +64,7 @@
         {% set kpi_col = is_auto ? 'col-6 col-md-3' : 'col-6' %}
         <div class="row border-top pt-2">
             <div class="{{ kpi_col }} mt-kpi">
-                <div class="v">{{ moteur.last_temperature | showUnity("°C", 1) }}</div>
+                <div class="v">{{ moteur.isSondeExtOk() ? (moteur.last_temperature | showUnity("°C", 1)) : "-" }}</div>
                 <div class="l">T° extérieure</div>
             </div>
             {% if is_auto %}
@@ -203,7 +203,7 @@
             {% for h in temperatures %}
                 <tr>
                     <td>{{ h.datetime | showDatetime }}</td>
-                    <td class="text-right">{{ h.temp_ext | showUnity("°C", 1) }}</td>
+                    <td class="text-right">{{ h.temp_ext > -50 ? (h.temp_ext | showUnity("°C", 1)) : "-" }}</td>
                     {% if is_auto %}
                     <td class="text-right">{{ h.temp_sonde | showUnity("°C", 1) }}</td>
                     <td class="text-right">{% if h.temp_sonde and h.temp_ext > -50 %}{{ (h.temp_sonde - h.temp_ext) | showUnity("°C", 1) }}{% endif %}</td>
