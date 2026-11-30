@@ -56,6 +56,7 @@
                     <span class="mt-status mt-off">Arrêté</span>
                 {% endif %}
                 <span class="badge badge-primary ml-1">{{ moteur.modeLabel }}</span>
+                {% if moteur.getMode() == 'auto' and moteur.is_ok and not moteur.isSondeExtOk() %}<span class="badge badge-warning ml-1">Sonde ext. en défaut</span>{% endif %}
             </div>
         </div>
 

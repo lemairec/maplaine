@@ -68,6 +68,9 @@ class Moteur
     const MODE_MANUEL = 'manuel';
     const MODE_TIMER = 'timer';
 
+    /** Au-delà de ce délai sans remontée du boitier, le moteur est considéré hors ligne. */
+    const OFFLINE_MINUTES = 15;
+
     /** auto (différence de température), manuel (marche/arrêt forcé), timer (plage horaire) */
     #[ORM\Column(type: 'string', length: 20, nullable: true)]
     public $mode;
@@ -150,14 +153,28 @@ class Moteur
         return $now >= $start || $now < $end;
     }
 
+    /** Le boitier a appelé l'API il y a moins de OFFLINE_MINUTES minutes. */
+    public function isOnline(): bool
+    {
+        if (!$this->last_update) {
+            return false;
+        }
+        $limite = new \DateTime('-'.self::OFFLINE_MINUTES.' minutes');
+        return $this->last_update >= $limite;
+    }
+
+    /** La sonde extérieure du boitier renvoie une valeur plausible. */
+    public function isSondeExtOk(): bool
+    {
+        return $this->last_temperature !== null && $this->last_temperature > -50;
+    }
+
     public function calculate(){
         $this->debug = 'init';
         $this->desired = 0;
 
-        // état de la remontée du boitier (mis à jour aujourd'hui avec une T° ext valide)
-        $this->is_ok = $this->last_update
-            && $this->last_update->format('d.m.Y') == date('d.m.Y')
-            && $this->last_temperature > -50;
+        // état de la remontée du boitier
+        $this->is_ok = $this->isOnline();
 
         switch ($this->getMode()) {
             case self::MODE_MANUEL:
@@ -182,7 +199,12 @@ class Moteur
         }
 
         if(!$this->is_ok){
-            $this->debug = 'moteur ko';
+            $this->debug = 'moteur hors ligne';
+            return;
+        }
+
+        if(!$this->isSondeExtOk()){
+            $this->debug = 'sonde ext ko';
             return;
         }
 

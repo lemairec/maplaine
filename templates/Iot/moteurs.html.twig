@@ -75,6 +75,7 @@
                 <div class="mt-foot d-flex justify-content-between">
                     <span>
                         <span class="badge badge-primary">{{ moteur.modeLabel }}</span>
+                        {% if moteur.getMode() == 'auto' and moteur.is_ok and not moteur.isSondeExtOk() %}<span class="badge badge-warning ml-1">Sonde ext. en défaut</span>{% endif %}
                         {% if moteur.getMode() == 'timer' %}
                             {{ moteur.timer_start ? moteur.timer_start|date('H:i') : '--' }} → {{ moteur.timer_end ? moteur.timer_end|date('H:i') : '--' }}
                         {% elseif moteur.getMode() == 'manuel' %}
