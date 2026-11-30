@@ -58,7 +58,7 @@
                     </div>
                     <div>
                         <div class="v">
-                            {% if moteur.temperatureReference is not null and moteur.last_temperature is not null %}
+                            {% if moteur.temperatureReference is not null and moteur.isSondeExtOk() %}
                                 {{ (moteur.temperatureReference - moteur.last_temperature) | showUnity("°C", 1) }}
                             {% else %}-{% endif %}
                         </div>

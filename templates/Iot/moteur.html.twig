@@ -74,7 +74,7 @@
             </div>
             <div class="col-6 col-md-3 mt-kpi">
                 <div class="v">
-                    {% if moteur.temperatureReference is not null and moteur.last_temperature is not null %}
+                    {% if moteur.temperatureReference is not null and moteur.isSondeExtOk() %}
                         {{ (moteur.temperatureReference - moteur.last_temperature) | showUnity("°C", 1) }}
                     {% else %}-{% endif %}
                 </div>
@@ -206,7 +206,7 @@
                     <td class="text-right">{{ h.temp_ext | showUnity("°C", 1) }}</td>
                     {% if is_auto %}
                     <td class="text-right">{{ h.temp_sonde | showUnity("°C", 1) }}</td>
-                    <td class="text-right">{% if h.temp_sonde %}{{ (h.temp_sonde - h.temp_ext) | showUnity("°C", 1) }}{% endif %}</td>
+                    <td class="text-right">{% if h.temp_sonde and h.temp_ext > -50 %}{{ (h.temp_sonde - h.temp_ext) | showUnity("°C", 1) }}{% endif %}</td>
                     {% endif %}
                     <td class="text-center">
                         <span class="badge {{ h.on_off ? 'badge-success' : 'badge-secondary' }}">{{ h.on_off ? 'ON' : 'OFF' }}</span>
