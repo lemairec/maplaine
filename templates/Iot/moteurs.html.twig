@@ -1,129 +1,112 @@
 {% extends 'base_agri.html.twig' %}
 
+{% block stylesheets %}
+<style>
+    .mt-status { display:inline-flex; align-items:center; gap:.4rem; padding:.2rem .6rem; border-radius:1rem; font-size:.8rem; font-weight:600; white-space:nowrap; }
+    .mt-status::before { content:""; width:.55rem; height:.55rem; border-radius:50%; background:currentColor; }
+    .mt-on  { background:#e3f6e8; color:#1e8e3e; }
+    .mt-off { background:#eceff1; color:#5f6b73; }
+    .mt-ko  { background:#fde8e8; color:#c62828; }
+    .mt-card { height:100%; color:inherit; display:block; transition:.15s; }
+    .mt-card:hover { text-decoration:none; color:inherit; transform:translateY(-2px); box-shadow:0 6px 14px rgba(0,0,0,.2); }
+    .mt-card .card-body { padding:1rem; }
+    .mt-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:.5rem; text-align:center; margin-top:.75rem; }
+    .mt-grid .v { font-size:1.15rem; font-weight:600; }
+    .mt-grid .l { font-size:.7rem; color:#6c757d; text-transform:uppercase; }
+    .mt-foot { font-size:.8rem; color:#6c757d; border-top:1px solid #eee; margin-top:.75rem; padding-top:.5rem; }
+</style>
+{% endblock %}
+
+{% macro status(moteur) %}
+    {% if not moteur.is_ok %}
+        <span class="mt-status mt-ko">Hors ligne</span>
+    {% elseif moteur.my_last_value %}
+        <span class="mt-status mt-on">Marche</span>
+    {% else %}
+        <span class="mt-status mt-off">Arrêt</span>
+    {% endif %}
+{% endmacro %}
+
 {% block body %}
+{% import _self as m %}
 
+<h4 class="mb-3">Moteurs de ventilation</h4>
 
-    <div class="card">
-        <div class="card-header">
-            Moteurs
-        </div>
-        <div class="list-group">
-            {% for moteur in balises_names %}
-            <div class="list-group-item flex-column align-items-start">
-                <div class="d-flex w-100 justify-content-between">
-                    <h5 class="mb-1">
-                        {%if moteur.is_ok %}
-                            {%if moteur.my_last_value %}
-                                <button type="button" class="btn btn-success"></button>
-                            {% else %}
-                                <button type="button" class="btn btn-secondary"></button>
-                            {% endif %}
+<div class="row">
+    {% for moteur in balises_names %}
+    <div class="col-md-6 col-lg-4 mb-3">
+        <a class="card mt-card mb-0" href="{{ url("silo_moteur", {'id': moteur.id}) }}">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <h5 class="mb-0">{{ moteur.label }}</h5>
+                        <small class="text-muted">{{ moteur.name }}</small>
+                    </div>
+                    {{ m.status(moteur) }}
+                </div>
+
+                <div class="mt-grid">
+                    <div>
+                        <div class="v">{{ moteur.last_temperature | showUnity("°C", 1) }}</div>
+                        <div class="l">T° ext</div>
+                    </div>
+                    <div>
+                        <div class="v">{{ moteur.temperatureReference | showUnity("°C", 1) }}</div>
+                        <div class="l">{{ moteur.type_temperature == 'fixe' ? 'Réf. fixe' : 'Sonde' }}</div>
+                    </div>
+                    <div>
+                        <div class="v">
+                            {% if moteur.temperatureReference is not null and moteur.last_temperature is not null %}
+                                {{ (moteur.temperatureReference - moteur.last_temperature) | showUnity("°C", 1) }}
+                            {% else %}-{% endif %}
+                        </div>
+                        <div class="l">Écart</div>
+                    </div>
+                </div>
+
+                <div class="mt-foot d-flex justify-content-between">
+                    <span>
+                        <span class="badge badge-primary">{{ moteur.modeLabel }}</span>
+                        {% if moteur.getMode() == 'timer' %}
+                            {{ moteur.timer_start ? moteur.timer_start|date('H:i') : '--' }} → {{ moteur.timer_end ? moteur.timer_end|date('H:i') : '--' }}
+                        {% elseif moteur.getMode() == 'manuel' %}
+                            forcé {{ moteur.manuel_on ? 'marche' : 'arrêt' }}
                         {% else %}
-                            <button type="button" class="btn btn-danger"></button>
+                            seuil {{ moteur.isHeureCreuse() ? 'HC' : 'HP' }} {{ moteur.ecartActuel ?? '-' }}°
                         {% endif %}
-                        <a href="{{ url("silo_moteur", {'id': moteur.id}) }}">{{moteur.label}}
-                        </a>
-                    </h5>
-                    <a href="{{ url("silo_moteur_delete", {'id': moteur.id}) }}" onclick="return confirm('Supprimer ce moteur et son historique ?');">Supprimer</a>
+                    </span>
+                    <span>{{ moteur.last_update | showDatetime }}</span>
                 </div>
-
-                <div class="row" style="min-height: 1.5rem;">
-                    <div class="col-md-4">
-                        {{moteur.name}}
-                    </div>
-                    <div class="col-md-2">
-                        {{moteur.last_update | showDatetime }}
-                    </div>
-                    <div class="col-md-2">
-                        {{moteur.my_last_value }}
-                    </div>
-                    <div class="col-md-2">
-                        T° ext {{moteur.last_temperature | showUnity("°C") }}
-                    </div>
-                    <div class="col-md-2">
-                        {%if moteur.isHeureCreuse() %}
-                            diff HC {{moteur.ecart_temperature_hc | showUnity("°C") }}
-                        {% else %}
-                            diff HP {{moteur.ecart_temperature_hp | showUnity("°C") }}
-                        {% endif %}
-                    </div>
-                </div>
-
-                {%if moteur.type_temperature == 'fixe' %}
-                <div class="row" style="min-height: 1.5rem;">
-                    <div class="col-md-4">
-                        T° réf fixe {{moteur.temperature_fixe | showUnity("°C") }}
-                    </div>
-                    <div class="col-md-2">
-                        (diff {{(moteur.temperature_fixe - moteur.last_temperature) | showUnity("°C") }})
-                    </div>
-                </div>
-                {% elseif moteur.balise %}
-                <div class="row" style="min-height: 1.5rem;">
-                    <div class="col-md-4">
-                        {%if moteur.balise.is_balise_ok %}
-                            <button type="button" class="btn btn-success"></button>
-                        {% else %}
-                            <button type="button" class="btn btn-danger"></button>
-                        {% endif %}
-                        {{moteur.balise.label}}
-                    </div>
-                    <div class="col-md-2">
-                        {{moteur.balise.last_update | showDatetime }}
-                    </div>
-                    <div class="col-md-2">
-                        {{ moteur.balise.diff | showUnity("°C") }}
-                    </div>
-                    <div class="col-md-2">
-                         {{moteur.balise.last_calculate | showUnity(moteur.balise.unity) }}
-                    </div>
-                    <div class="col-md-2">
-                        (diff {{(moteur.balise.last_temp - moteur.last_temperature) | showUnity("°C") }})
-                    </div>
-
-                </div>
-                {% endif %}
-
             </div>
-            {% endfor %}
-        </div>
+        </a>
     </div>
+    {% else %}
+    <div class="col-12"><p class="text-muted">Aucun moteur nommé.</p></div>
+    {% endfor %}
+</div>
 
-    <div class="card">
-        <div class="card-header">
-            Moteurs (autres)
-        </div>
-        <div class="list-group">
+{% if balises_others|length > 0 %}
+<div class="card">
+    <div class="card-header">Moteurs non configurés</div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0">
+            <tbody>
             {% for moteur in balises_others %}
-            <div class="list-group-item flex-column align-items-start">
-
-                <div class="row" style="min-height: 1.5rem;">
-                    <div class="col-md-4">
-                        {%if moteur.is_ok %}
-                            <button type="button" class="btn btn-success"></button>
-                        {% else %}
-                            <button type="button" class="btn btn-danger"></button>
-                        {% endif %}
-                        <a href="{{ url("silo_moteur", {'id': moteur.id}) }}">{{moteur.name}}
-                        </a>
-                    </div>
-                    <div class="col-md-2">
-                        {{moteur.last_update | showDatetime }}
-                    </div>
-                    <div class="col-md-2">
-                         {{moteur.my_last_value }}
-                    </div>
-                    <div class="col-md-2">
-                         {{moteur.last_temperature | showUnity("°C") }}
-                    </div>
-                    <div class="col-md-2">
-                        <a href="{{ url("silo_moteur_delete", {'id': moteur.id}) }}" onclick="return confirm('Supprimer ce moteur et son historique ?');">Supprimer</a>
-                    </div>
-                </div>
-
-            </div>
+                <tr>
+                    <td><a href="{{ url("silo_moteur", {'id': moteur.id}) }}">{{ moteur.name }}</a></td>
+                    <td>{{ m.status(moteur) }}</td>
+                    <td>{{ moteur.last_update | showDatetime }}</td>
+                    <td class="text-right">{{ moteur.last_temperature | showUnity("°C", 1) }}</td>
+                    <td class="text-right">
+                        <a class="text-danger" href="{{ url("silo_moteur_delete", {'id': moteur.id}) }}"
+                           onclick="return confirm('Supprimer ce moteur et son historique ?');">Supprimer</a>
+                    </td>
+                </tr>
             {% endfor %}
-        </div>
+            </tbody>
+        </table>
     </div>
+</div>
+{% endif %}
 
 {% endblock %}

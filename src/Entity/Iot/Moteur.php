@@ -63,9 +63,54 @@ class Moteur
 
     #[ORM\Column(type: 'float', nullable: true)]
     public $last_temperature;
+
+    const MODE_AUTO = 'auto';
+    const MODE_MANUEL = 'manuel';
+    const MODE_TIMER = 'timer';
+
+    /** auto (différence de température), manuel (marche/arrêt forcé), timer (plage horaire) */
+    #[ORM\Column(type: 'string', length: 20, nullable: true)]
+    public $mode;
+
+    /** mode manuel : 1 = marche forcée, 0 = arrêt forcé */
+    #[ORM\Column(type: 'boolean', nullable: true)]
+    public $manuel_on = false;
+
+    #[ORM\Column(type: 'time', nullable: true)]
+    public $timer_start;
+
+    #[ORM\Column(type: 'time', nullable: true)]
+    public $timer_end;
+
     public $desired;
 
     public $debug;
+
+    public $is_ok = false;
+
+    /** Mode effectif : les anciens moteurs sans mode retombent sur is_auto. */
+    public function getMode(): string
+    {
+        if ($this->mode) {
+            return $this->mode;
+        }
+        return $this->is_auto ? self::MODE_AUTO : self::MODE_MANUEL;
+    }
+
+    public function setMode($mode)
+    {
+        $this->mode = $mode;
+        $this->is_auto = ($mode === self::MODE_AUTO) ? 1 : 0;
+    }
+
+    public function getModeLabel(): string
+    {
+        switch ($this->getMode()) {
+            case self::MODE_AUTO: return 'Auto';
+            case self::MODE_TIMER: return 'Timer';
+            default: return 'Manuel';
+        }
+    }
 
     public function isHeureCreuse(): bool
     {
@@ -73,65 +118,82 @@ class Moteur
         return $heure >= 22 || $heure < 6;
     }
 
+    public function getEcartActuel()
+    {
+        return $this->isHeureCreuse() ? $this->ecart_temperature_hc : $this->ecart_temperature_hp;
+    }
+
+    /** Température de référence (sonde ou fixe) */
+    public function getTemperatureReference()
+    {
+        if ($this->type_temperature === 'fixe') {
+            return $this->temperature_fixe;
+        }
+        return $this->balise ? $this->balise->last_temp : null;
+    }
+
+    /** Vrai si l'heure courante est dans la plage du timer (gère le passage de minuit). */
+    public function isInTimerRange(?\DateTimeInterface $now = null): bool
+    {
+        if (!$this->timer_start || !$this->timer_end) {
+            return false;
+        }
+        $now = ($now ?? new \DateTime())->format('H:i');
+        $start = $this->timer_start->format('H:i');
+        $end = $this->timer_end->format('H:i');
+        if ($start === $end) {
+            return false;
+        }
+        if ($start < $end) {
+            return $now >= $start && $now < $end;
+        }
+        return $now >= $start || $now < $end;
+    }
+
     public function calculate(){
         $this->debug = 'init';
         $this->desired = 0;
-        if(!$this->is_auto){
-            $this->debug = 'not auto';
-            return;
+
+        // état de la remontée du boitier (mis à jour aujourd'hui avec une T° ext valide)
+        $this->is_ok = $this->last_update
+            && $this->last_update->format('d.m.Y') == date('d.m.Y')
+            && $this->last_temperature > -50;
+
+        switch ($this->getMode()) {
+            case self::MODE_MANUEL:
+                $this->desired = $this->manuel_on ? 1 : 0;
+                $this->debug = $this->manuel_on ? 'manuel on' : 'manuel off';
+                return;
+
+            case self::MODE_TIMER:
+                if (!$this->timer_start || !$this->timer_end) {
+                    $this->debug = 'timer non defini';
+                    return;
+                }
+                $this->desired = $this->isInTimerRange() ? 1 : 0;
+                $this->debug = 'timer '.$this->desired;
+                return;
         }
+
+        // mode auto : différence de température
         if($this->type_temperature !== 'fixe' && !$this->balise){
             $this->debug = 'balise null';
             return;
         }
 
-        $today = date("d.m.Y");
-
-        $match_date = "";
-        if($this->last_update){
-            $match_date = $this->last_update->format('d.m.Y');
-        }
-        $this->is_ok = false;
-        if($today == $match_date) {
-            if($this->last_temperature > -50) {
-                $this->is_ok = true;
-            }
-        }
-
-        if(!$this->is_ok ){
+        if(!$this->is_ok){
             $this->debug = 'moteur ko';
             return;
         }
-        
-        if($this->type_temperature === 'fixe'){
-            if($this->temperature_fixe === null){
-                $this->debug = 'temperature fixe non definie';
-                return;
-            }
-            $balise_temp = $this->temperature_fixe;
-        } else {
-            $match_date = "";
-            if($this->balise->last_update){
-                $match_date = $this->balise->last_update->format('d.m.Y');
-            }
-            $this->is_ok = false;
-            if($today == $match_date) {
-                if($this->balise->last_temp > -50) {
-                    $this->is_ok = true;
-                }
-            }
 
-            $this->is_ok = true;
-            if(!$this->is_ok ){
-                $this->debug = 'balise ko';
-                return;
-            }
-
-            $balise_temp = $this->balise->last_temp;
+        $balise_temp = $this->getTemperatureReference();
+        if($balise_temp === null){
+            $this->debug = 'temperature fixe non definie';
+            return;
         }
 
         $temperature_ext = $this->last_temperature;
-        $diff = $this->isHeureCreuse() ? $this->ecart_temperature_hc : $this->ecart_temperature_hp;
+        $diff = $this->getEcartActuel();
 
         if($balise_temp > $temperature_ext + $diff){
             $this->debug = 'ok 1';
@@ -142,10 +204,7 @@ class Moteur
         }
     }
 
-     
     public function __toString ( ){
         return $this->name." ".$this->label;
     }
-    
-    public $is_ok = false;
 }

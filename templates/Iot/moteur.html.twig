@@ -1,233 +1,301 @@
-{% extends 'base_form.html.twig' %}
+{% extends 'base_agri.html.twig' %}
 
-{% block body_form %}
+{% form_theme form _self %}
 
-    <script>
-    document.addEventListener('DOMContentLoaded', function () {
-        var typeSelect = document.getElementById('{{ form.type_temperature.vars.id }}');
-        var baliseRow = document.getElementById('{{ form.balise.vars.id }}').closest('.form-group.row');
-        var temperatureFixeRow = document.getElementById('{{ form.temperature_fixe.vars.id }}').closest('.form-group.row');
+{% block form_row %}
+<div class="form-group">
+    {{ form_label(form, null, {'label_attr': {'class': 'small text-muted mb-1'}}) }}
+    {{ form_widget(form, {'attr': {'class': 'form-control'}}) }}
+    {{ form_errors(form) }}
+</div>
+{% endblock form_row %}
 
-        function toggleTemperatureFields() {
-            if (typeSelect.value === 'fixe') {
-                baliseRow.style.display = 'none';
-                temperatureFixeRow.style.display = '';
-            } else {
-                baliseRow.style.display = '';
-                temperatureFixeRow.style.display = 'none';
-            }
-        }
+{% block entity_widget %}
+    {{ form_widget(form, {'attr': {'class': 'form-control js-select'}}) }}
+{% endblock entity_widget %}
 
-        typeSelect.addEventListener('change', toggleTemperatureFields);
-        toggleTemperatureFields();
-    });
-    </script>
+{% block stylesheets %}
+<style>
+    .mt-status { display:inline-flex; align-items:center; gap:.4rem; padding:.25rem .7rem; border-radius:1rem; font-size:.85rem; font-weight:600; }
+    .mt-status::before { content:""; width:.6rem; height:.6rem; border-radius:50%; background:currentColor; }
+    .mt-on  { background:#e3f6e8; color:#1e8e3e; }
+    .mt-off { background:#eceff1; color:#5f6b73; }
+    .mt-ko  { background:#fde8e8; color:#c62828; }
+    .mt-kpi { text-align:center; padding:.75rem .5rem; }
+    .mt-kpi .v { font-size:1.5rem; font-weight:600; line-height:1.2; }
+    .mt-kpi .l { font-size:.75rem; color:#6c757d; text-transform:uppercase; letter-spacing:.03em; }
+    .mt-modes { display:flex; gap:.5rem; flex-wrap:wrap; }
+    .mt-modes .form-check { padding:0; margin:0; flex:1 1 0; min-width:7rem; }
+    .mt-modes input { position:absolute; opacity:0; }
+    .mt-modes label { display:block; margin:0; cursor:pointer; text-align:center; padding:.75rem .5rem; border:2px solid #dee2e6; border-radius:.5rem; font-weight:600; transition:.15s; }
+    .mt-modes input:checked + label { border-color:#007bff; background:#e8f1ff; color:#0056b3; }
+    .mt-panel { background:#f8f9fa; border-radius:.5rem; padding:1rem; margin-top:1rem; }
+    .mt-switch { display:flex; gap:.5rem; }
+    .mt-switch button { flex:1; }
+    .mt-hist td { vertical-align:middle; white-space:nowrap; }
+    .mt-durees .btn { min-width:3rem; }
+</style>
+{% endblock %}
 
-    <div class="card">
-    <div class="list-group">
-        <div class="list-group-item flex-column align-items-start">
-            <div class="d-flex w-100 justify-content-between">
-                <h5 class="mb-1">
-                    {%if moteur.is_ok %}
-                        {%if moteur.my_last_value %}
-                            <button type="button" class="btn btn-success"></button>
-                        {% else %}
-                            <button type="button" class="btn btn-secondary"></button>
-                        {% endif %}
-                    {% else %}
-                        <button type="button" class="btn btn-danger"></button>
-                    {% endif %}
-                    {{moteur.label}}
-                </h5>
-                {% if moteur.id %}
-                <button type="button" class="btn btn-danger" onclick="if(confirm('Supprimer ce moteur et son historique ?')){window.location.href='{{ url("silo_moteur_delete", {'id': moteur.id}) }}';}">Supprimer</button>
+{% block body %}
+
+{# ---------- En-tête ---------- #}
+<div class="card">
+    <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+            <div>
+                <h4 class="mb-1">{{ moteur.label ?: moteur.name ?: 'Nouveau moteur' }}</h4>
+                <div class="text-muted small">{{ moteur.name }} · mis à jour {{ moteur.last_update | showDatetime }}</div>
+            </div>
+            <div class="mt-2 mt-md-0">
+                {% if not moteur.is_ok %}
+                    <span class="mt-status mt-ko">Hors ligne</span>
+                {% elseif moteur.my_last_value %}
+                    <span class="mt-status mt-on">En marche</span>
+                {% else %}
+                    <span class="mt-status mt-off">Arrêté</span>
                 {% endif %}
-            </div>
-
-            <div class="row" style="min-height: 1.5rem;">
-                <div class="col-md-4">
-                    {{moteur.name}}
-                </div>
-                <div class="col-md-2">
-                    {{moteur.last_update | showDatetime }}
-                </div>
-                <div class="col-md-2">
-                    value : {{moteur.my_last_value }}
-                </div>
-                <div class="col-md-2">
-                    temp  ext: {{moteur.last_temperature | showUnity("°C") }}
-                </div>
-            </div>
-            <div class="row" style="min-height: 1.5rem;">
-                <div class="col-md-4">
-                    desired : {{moteur.desired }}
-                </div>
-                <div class="col-md-4">
-                    debug : {{moteur.debug }}
-                </div>
-            </div>
-
-        </div>
-        <div class="list-group-item flex-column align-items-start">
-            {%if moteur.type_temperature == 'fixe' %}
-                <div class="d-flex w-100 justify-content-between">
-                    <h5 class="mb-1">T° réf fixe</h5>
-                </div>
-                <div class="row" style="min-height: 1.5rem;">
-                    <div class="col-md-4">
-                        {{moteur.temperature_fixe | showUnity("°C") }}
-                    </div>
-                    <div class="col-md-2">
-                        diff {{(moteur.temperature_fixe - moteur.last_temperature) | showUnity("°C") }}
-                    </div>
-                </div>
-            {% elseif moteur.balise %}
-                <div class="d-flex w-100 justify-content-between">
-                    <h5 class="mb-1">
-                        {%if moteur.balise.is_balise_ok %}
-                            <button type="button" class="btn btn-success"></button>
-                        {% else %}
-                            <button type="button" class="btn btn-danger"></button>
-                        {% endif %}
-                        {{moteur.balise.label}}
-                    </h5>
-                </div>
-
-                <div class="row" style="min-height: 1.5rem;">
-                    <div class="col-md-4">
-                        {{moteur.balise.name}}
-                    </div>
-                    <div class="col-md-2">
-                        {{moteur.balise.last_update | showDatetime }}
-                    </div>
-                    <div class="col-md-2">
-                        diff {{(moteur.balise.last_temp - moteur.last_temperature) | showUnity("°C") }}
-                    </div>
-                    <div class="col-md-2">
-                        {{moteur.balise.last_temp | showUnity("°C") }}
-                    </div>
-
-                </div>
-            {% endif %}
-
-            </div>
-        <div class="list-group-item flex-column align-items-start">
-        <div class="row" style="min-height: 1.5rem;">
-            <div class="col-md-2">
-            <a href="?duree=all">all
-            </a>
-            </div>
-            <div class="col-md-2">
-            <a href="?duree=6m">6m
-            </a>
-            </div>
-            <div class="col-md-2">
-            <a href="?duree=1m">1m
-            </a>
-            </div>
-            <div class="col-md-2">
-            <a href="?duree=1w">1w
-            </a>
-            </div>
-            <div class="col-md-2">
-            <a href="?duree=1d">1d
-            </a>
+                <span class="badge badge-primary ml-1">{{ moteur.modeLabel }}</span>
             </div>
         </div>
-    </div>
+
+        <div class="row border-top pt-2">
+            <div class="col-6 col-md-3 mt-kpi">
+                <div class="v">{{ moteur.last_temperature | showUnity("°C", 1) }}</div>
+                <div class="l">T° extérieure</div>
+            </div>
+            <div class="col-6 col-md-3 mt-kpi">
+                <div class="v">{{ moteur.temperatureReference | showUnity("°C", 1) }}</div>
+                <div class="l">{{ moteur.type_temperature == 'fixe' ? 'T° réf. fixe' : (moteur.balise ? moteur.balise.label : 'Sonde') }}</div>
+            </div>
+            <div class="col-6 col-md-3 mt-kpi">
+                <div class="v">
+                    {% if moteur.temperatureReference is not null and moteur.last_temperature is not null %}
+                        {{ (moteur.temperatureReference - moteur.last_temperature) | showUnity("°C", 1) }}
+                    {% else %}-{% endif %}
+                </div>
+                <div class="l">Écart ({{ moteur.isHeureCreuse() ? 'HC' : 'HP' }} seuil {{ moteur.ecartActuel ?? '-' }}°)</div>
+            </div>
+            <div class="col-6 col-md-3 mt-kpi">
+                <div class="v">{{ moteur.desired ? 'Marche' : 'Arrêt' }}</div>
+                <div class="l">Consigne envoyée</div>
+            </div>
+        </div>
+        <div class="text-muted small text-right">debug : {{ moteur.debug }}</div>
     </div>
 </div>
 
-    
-    <div class="card">
-        <canvas id="myChart"></canvas>
-    </div>
-
-    <div class="card">
-        <div class="card-header">
-            Moteurs
-        </div>
-        <div class="list-group">
-            {% for temperature in temperatures %}
-            <div class="list-group-item flex-column align-items-start">
-                <div class="row" style="min-height: 1.5rem;">
-                    <div class="col-md-4">
-                        {{temperature.datetime| showDatetime}}
-                    </div>
-                    <div class="col-md-2">
-                        {{temperature.temp_ext | showUnity("°C") }}
-                    </div>
-                    <div class="col-md-2">
-                        {{temperature.temp_sonde | showUnity("°C") }}
-                    </div>
-                    <div class="col-md-2">
-                        {{temperature.on_off }}
-                        {% if temperature.temp_sonde %}
-                            ( diff {{(temperature.temp_sonde-temperature.temp_ext) | showUnity("°C")}})
-                        {% endif %}
-                    </div>
-                    <div class="col-md-4">
-                        desired  : {{temperature.desired_on_off }} {{temperature.debug }}
-                    </div>
+{# ---------- Configuration ---------- #}
+{{ form_start(form) }}
+<div class="card">
+    <div class="card-header">Pilotage</div>
+    <div class="card-body">
+        <div class="mt-modes">
+            {% for choice in form.mode %}
+                <div class="form-check">
+                    {{ form_widget(choice) }}
+                    {{ form_label(choice) }}
                 </div>
-
-            </div>
             {% endfor %}
         </div>
 
-    </div>
+        {# Auto #}
+        <div class="mt-panel" data-mode="auto">
+            <p class="small text-muted mb-3">
+                Le moteur démarre quand la température de référence dépasse la température extérieure de l'écart défini
+                (heures creuses 22h–6h, heures pleines sinon).
+            </p>
+            <div class="row">
+                <div class="col-md-4">{{ form_row(form.type_temperature) }}</div>
+                <div class="col-md-8" id="row-balise">{{ form_row(form.balise) }}</div>
+                <div class="col-md-8" id="row-fixe">{{ form_row(form.temperature_fixe) }}</div>
+            </div>
+            <div class="row">
+                <div class="col-md-6">{{ form_row(form.ecart_temperature_hc) }}</div>
+                <div class="col-md-6">{{ form_row(form.ecart_temperature_hp) }}</div>
+            </div>
+        </div>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.13.0/moment.min.js"></script>
+        {# Manuel #}
+        <div class="mt-panel" data-mode="manuel">
+            <p class="small text-muted mb-3">Le moteur reste dans l'état choisi jusqu'au prochain changement.</p>
+            <div style="display:none">{{ form_widget(form.manuel_on) }}</div>
+            <div class="mt-switch">
+                <button type="button" class="btn btn-lg" data-manuel="1">Marche</button>
+                <button type="button" class="btn btn-lg" data-manuel="0">Arrêt</button>
+            </div>
+        </div>
+
+        {# Timer #}
+        <div class="mt-panel" data-mode="timer">
+            <p class="small text-muted mb-3">
+                Le moteur tourne chaque jour entre l'heure de mise en route et l'heure d'arrêt
+                (une plage peut passer minuit, ex. 22:00 → 06:00).
+            </p>
+            <div class="row">
+                <div class="col-6">{{ form_row(form.timer_start) }}</div>
+                <div class="col-6">{{ form_row(form.timer_end) }}</div>
+            </div>
+            {% if moteur.timer_start and moteur.timer_end %}
+                <div class="small">
+                    Actuellement :
+                    {% if moteur.isInTimerRange() %}<strong class="text-success">dans la plage</strong>{% else %}<strong>hors plage</strong>{% endif %}
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Informations</div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-6">{{ form_row(form.label) }}</div>
+            <div class="col-md-6">{{ form_row(form.name) }}</div>
+        </div>
+        {{ form_row(form.description) }}
+        <div class="d-flex justify-content-between">
+            <input type="submit" class="btn btn-primary" value="Sauvegarder" />
+            {% if moteur.id %}
+                <a class="btn btn-outline-danger" href="{{ url("silo_moteur_delete", {'id': moteur.id}) }}"
+                   onclick="return confirm('Supprimer ce moteur et son historique ?');">Supprimer</a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{{ form_end(form) }}
+
+{# ---------- Historique ---------- #}
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Historique</span>
+        {% set duree = app.request.query.get('duree') %}
+        <div class="btn-group btn-group-sm mt-durees">
+            {% for d in ['1d', '1w', '1m', '6m', 'all'] %}
+                <a href="?duree={{ d }}" class="btn {{ duree == d ? 'btn-primary' : 'btn-outline-primary' }}">{{ d }}</a>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="card-body">
+        <canvas id="myChart"></canvas>
+    </div>
+    <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
+        <table class="table table-sm table-hover mb-0 mt-hist">
+            <thead class="thead-light">
+                <tr>
+                    <th>Date</th>
+                    <th class="text-right">T° ext</th>
+                    <th class="text-right">T° sonde</th>
+                    <th class="text-right">Écart</th>
+                    <th class="text-center">État</th>
+                    <th class="text-center">Consigne</th>
+                    <th>Debug</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for h in temperatures %}
+                <tr>
+                    <td>{{ h.datetime | showDatetime }}</td>
+                    <td class="text-right">{{ h.temp_ext | showUnity("°C", 1) }}</td>
+                    <td class="text-right">{{ h.temp_sonde | showUnity("°C", 1) }}</td>
+                    <td class="text-right">{% if h.temp_sonde %}{{ (h.temp_sonde - h.temp_ext) | showUnity("°C", 1) }}{% endif %}</td>
+                    <td class="text-center">
+                        <span class="badge {{ h.on_off ? 'badge-success' : 'badge-secondary' }}">{{ h.on_off ? 'ON' : 'OFF' }}</span>
+                    </td>
+                    <td class="text-center">
+                        <span class="badge {{ h.desired_on_off ? 'badge-success' : 'badge-light' }}">{{ h.desired_on_off ? 'ON' : 'OFF' }}</span>
+                    </td>
+                    <td class="small text-muted">{{ h.debug }}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="7" class="text-center text-muted">Aucun historique</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block javascripts %}
+<link href='/lib/select2/css/select2.min.css' rel='stylesheet' />
+<script src='/lib/select2/js/select2.min.js'></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.13.0/moment.min.js"></script>
 <script src='/lib/Chart.js/Chart.min.js'></script>
 <script>
-    var timeFormat = 'DD/MM/YYYY';
+document.addEventListener('DOMContentLoaded', function () {
+    $('.js-select').select2({ width: '100%' });
 
-    var color = Chart.helpers.color;
+    // ----- Mode : n'affiche que le panneau du mode sélectionné
+    var modeInputs = document.querySelectorAll('input[name="{{ form.mode.vars.full_name }}"]');
+    function currentMode() {
+        for (var i = 0; i < modeInputs.length; i++) { if (modeInputs[i].checked) return modeInputs[i].value; }
+        return 'auto';
+    }
+    function showPanel() {
+        var m = currentMode();
+        document.querySelectorAll('.mt-panel').forEach(function (p) {
+            p.style.display = p.getAttribute('data-mode') === m ? '' : 'none';
+        });
+    }
+    modeInputs.forEach(function (i) { i.addEventListener('change', showPanel); });
+    showPanel();
+
+    // ----- Auto : sonde ou température fixe
+    var typeSelect = document.getElementById('{{ form.type_temperature.vars.id }}');
+    function toggleTemperatureFields() {
+        var fixe = typeSelect.value === 'fixe';
+        document.getElementById('row-balise').style.display = fixe ? 'none' : '';
+        document.getElementById('row-fixe').style.display = fixe ? '' : 'none';
+    }
+    typeSelect.addEventListener('change', toggleTemperatureFields);
+    toggleTemperatureFields();
+
+    // ----- Manuel : boutons Marche / Arrêt
+    var manuelInput = document.getElementById('{{ form.manuel_on.vars.id }}');
+    var manuelBtns = document.querySelectorAll('[data-manuel]');
+    function refreshManuel() {
+        manuelBtns.forEach(function (b) {
+            var on = b.getAttribute('data-manuel') === '1';
+            var active = on === manuelInput.checked;
+            b.className = 'btn btn-lg ' + (active ? (on ? 'btn-success' : 'btn-secondary') : 'btn-outline-secondary');
+        });
+    }
+    manuelBtns.forEach(function (b) {
+        b.addEventListener('click', function () {
+            manuelInput.checked = b.getAttribute('data-manuel') === '1';
+            refreshManuel();
+        });
+    });
+    refreshManuel();
+
+    // ----- Graphique
     var config = {
         type: 'line',
         data: {
-            datasets:[
+            datasets: [
                 {% for chartjs in chartjss %}
                 {
-                    label: '{{chartjs['annee']}}',
+                    label: '{{ chartjs['annee'] }}',
                     fill: false,
-                    backgroundColor: '{{chartjs['color']}}',
-                    hidden: '{{chartjs['hidden']}}',
-                    borderColor: '{{chartjs['color']}}',
-
+                    backgroundColor: '{{ chartjs['color'] }}',
+                    borderColor: '{{ chartjs['color'] }}',
+                    hidden: {{ chartjs['hidden'] ? 'true' : 'false' }},
+                    {% if chartjs['annee'] == 'on_off' %}steppedLine: true,{% endif %}
                     data: [
                         {% for data in chartjs['data'] %}
-                            {
-                                x: "{{data['date']}}",
-                                y: {{data['value']}},
-                                text: "{{data['name']}}"
-                            },
+                        { x: "{{ data['date'] }}", y: {{ data['value'] ?? 'null' }} },
                         {% endfor %}
-                    ],
+                    ]
                 },
                 {% endfor %}
             ]
         },
         options: {
-            scales: {
-                xAxes: [{
-                    type: 'time',
-                    distribution: 'linear'
-                }]
-            },
-            elements: {
-                    point:{
-                        radius: 0
-                    }
-                }
+            scales: { xAxes: [{ type: 'time', distribution: 'linear' }] },
+            elements: { point: { radius: 0 } }
         }
     };
-
-    window.onload = function() {
-        var ctx = document.getElementById('myChart').getContext('2d');
-        window.myLine = new Chart(ctx, config);
-
-    };
+    new Chart(document.getElementById('myChart').getContext('2d'), config);
+});
 </script>
-
 {% endblock %}
