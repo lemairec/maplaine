@@ -45,11 +45,13 @@
                     {{ m.status(moteur) }}
                 </div>
 
-                <div class="mt-grid">
+                {% set is_auto = moteur.getMode() == 'auto' %}
+                <div class="mt-grid"{% if not is_auto %} style="grid-template-columns:repeat(2, 1fr)"{% endif %}>
                     <div>
                         <div class="v">{{ moteur.last_temperature | showUnity("°C", 1) }}</div>
                         <div class="l">T° ext</div>
                     </div>
+                    {% if is_auto %}
                     <div>
                         <div class="v">{{ moteur.temperatureReference | showUnity("°C", 1) }}</div>
                         <div class="l">{{ moteur.type_temperature == 'fixe' ? 'Réf. fixe' : 'Sonde' }}</div>
@@ -62,6 +64,12 @@
                         </div>
                         <div class="l">Écart</div>
                     </div>
+                    {% else %}
+                    <div>
+                        <div class="v">{{ moteur.desired ? 'Marche' : 'Arrêt' }}</div>
+                        <div class="l">Consigne</div>
+                    </div>
+                    {% endif %}
                 </div>
 
                 <div class="mt-foot d-flex justify-content-between">

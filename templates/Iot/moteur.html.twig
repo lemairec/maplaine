@@ -59,11 +59,14 @@
             </div>
         </div>
 
+        {% set is_auto = moteur.getMode() == 'auto' %}
+        {% set kpi_col = is_auto ? 'col-6 col-md-3' : 'col-6' %}
         <div class="row border-top pt-2">
-            <div class="col-6 col-md-3 mt-kpi">
+            <div class="{{ kpi_col }} mt-kpi">
                 <div class="v">{{ moteur.last_temperature | showUnity("°C", 1) }}</div>
                 <div class="l">T° extérieure</div>
             </div>
+            {% if is_auto %}
             <div class="col-6 col-md-3 mt-kpi">
                 <div class="v">{{ moteur.temperatureReference | showUnity("°C", 1) }}</div>
                 <div class="l">{{ moteur.type_temperature == 'fixe' ? 'T° réf. fixe' : (moteur.balise ? moteur.balise.label : 'Sonde') }}</div>
@@ -76,7 +79,8 @@
                 </div>
                 <div class="l">Écart ({{ moteur.isHeureCreuse() ? 'HC' : 'HP' }} seuil {{ moteur.ecartActuel ?? '-' }}°)</div>
             </div>
-            <div class="col-6 col-md-3 mt-kpi">
+            {% endif %}
+            <div class="{{ kpi_col }} mt-kpi">
                 <div class="v">{{ moteur.desired ? 'Marche' : 'Arrêt' }}</div>
                 <div class="l">Consigne envoyée</div>
             </div>
@@ -185,8 +189,10 @@
                 <tr>
                     <th>Date</th>
                     <th class="text-right">T° ext</th>
+                    {% if is_auto %}
                     <th class="text-right">T° sonde</th>
                     <th class="text-right">Écart</th>
+                    {% endif %}
                     <th class="text-center">État</th>
                     <th class="text-center">Consigne</th>
                     <th>Debug</th>
@@ -197,8 +203,10 @@
                 <tr>
                     <td>{{ h.datetime | showDatetime }}</td>
                     <td class="text-right">{{ h.temp_ext | showUnity("°C", 1) }}</td>
+                    {% if is_auto %}
                     <td class="text-right">{{ h.temp_sonde | showUnity("°C", 1) }}</td>
                     <td class="text-right">{% if h.temp_sonde %}{{ (h.temp_sonde - h.temp_ext) | showUnity("°C", 1) }}{% endif %}</td>
+                    {% endif %}
                     <td class="text-center">
                         <span class="badge {{ h.on_off ? 'badge-success' : 'badge-secondary' }}">{{ h.on_off ? 'ON' : 'OFF' }}</span>
                     </td>
@@ -208,7 +216,7 @@
                     <td class="small text-muted">{{ h.debug }}</td>
                 </tr>
             {% else %}
-                <tr><td colspan="7" class="text-center text-muted">Aucun historique</td></tr>
+                <tr><td colspan="{{ is_auto ? 7 : 5 }}" class="text-center text-muted">Aucun historique</td></tr>
             {% endfor %}
             </tbody>
         </table>
@@ -273,7 +281,8 @@ document.addEventListener('DOMContentLoaded', function () {
         type: 'line',
         data: {
             datasets: [
-                {% for chartjs in chartjss %}
+                {% set is_auto = moteur.getMode() == 'auto' %}
+                {% for chartjs in chartjss|filter(c => is_auto or c['annee'] != 'balise') %}
                 {
                     label: '{{ chartjs['annee'] }}',
                     fill: false,
