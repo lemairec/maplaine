@@ -17,7 +17,8 @@ class MoteurType extends AbstractType
     public function buildForm(FormBuilderInterface $builder, array $options)
     {
         $builder
-            ->add('name', null, ['label' => 'Identifiant'])
+            // l'identifiant vient du boitier (balise_no) : non modifiable une fois défini
+            ->add('name', null, ['label' => 'Identifiant', 'disabled' => !empty($options['data']->name ?? null)])
             ->add('label', null, ['label' => 'Nom', 'required' => false, 'empty_data' => ''])
             ->add('description', TextareaType::class, ['required' => false, 'attr' => ['rows' => 2]])
             ->add('mode', ChoiceType::class, [
