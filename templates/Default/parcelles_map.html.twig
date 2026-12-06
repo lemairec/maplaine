@@ -133,6 +133,14 @@
     white-space: nowrap;
 }
 #split-bar.visible { display: flex; }
+#split-surfaces .sa { color: #93c5fd; font-weight: bold; }
+#split-surfaces .sb { color: #fca5a5; font-weight: bold; }
+.split-handle {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; border: 3px solid #dc2626;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.5); cursor: grab;
+}
+.split-handle.mid { border-color: #1e293b; width: 14px; height: 14px; cursor: move; }
 </style>
 {% endblock %}
 
@@ -257,7 +265,9 @@
 
 {# Barre flottante coupe de parcelle #}
 <div id="split-bar">
-    <span>✂ Tracez une ligne traversant la parcelle pour la couper en 2</span>
+    <span id="split-bar-text">✂ Tracez une ligne traversant la parcelle pour la couper en 2</span>
+    <span id="split-surfaces"></span>
+    <button class="btn btn-sm btn-success" id="btn-split-validate" style="display:none">✓ Valider</button>
     <button class="btn btn-sm btn-outline-light" id="btn-split-cancel">✕ Annuler</button>
 </div>
 
@@ -705,38 +715,13 @@ document.addEventListener('DOMContentLoaded', function () {
         showSurface(computeAreaHa(latlngs));
     });
 
-    // Après tracé de la ligne de coupe (mode split)
+    // Après tracé de la ligne de coupe (mode split) : on passe en mode ajustement
     map.on('draw:created', function (e) {
         if (!splitMode) return;
-        const lineCoords = e.layer.getLatLngs().map(ll => [ll.lng, ll.lat]);
-        if (lineCoords.length < 2) return;
-
-        const p = dataMap[splitTargetId];
-        if (!p || !p.geoJson) { alert('Contour introuvable pour cette parcelle'); return; }
-
-        let polygonGeoJson;
-        try { polygonGeoJson = JSON.parse(p.geoJson); } catch (e2) { alert('Contour invalide'); return; }
-
-        const result = splitPolygonByLine(polygonGeoJson, lineCoords);
-        if (!result) {
-            alert("Impossible de couper la parcelle avec cette ligne : tracez une ligne qui traverse bien la parcelle de part en part.");
-            return;
-        }
-
-        splitResult = result;
-        splitPreviewLayer.clearLayers();
-        L.geoJSON(result.partA, { style: { color: '#2563eb', weight: 2, fillOpacity: 0.4 } }).addTo(splitPreviewLayer);
-        L.geoJSON(result.partB, { style: { color: '#dc2626', weight: 2, fillOpacity: 0.4 } }).addTo(splitPreviewLayer);
+        const latlngs = e.layer.getLatLngs();
+        if (latlngs.length < 2) return;
         map.removeControl(splitDrawControl);
-
-        const surfaceA = turf.area(result.partA) / 10000;
-        const surfaceB = turf.area(result.partB) / 10000;
-
-        document.getElementById('split-name-a').value = '';
-        document.getElementById('split-name-b').value = '';
-        document.getElementById('split-surface-a').textContent = surfaceA.toFixed(4) + ' ha';
-        document.getElementById('split-surface-b').textContent = surfaceB.toFixed(4) + ' ha';
-        $('#modal-split').modal('show');
+        startSplitAdjust(latlngs[0], latlngs[latlngs.length - 1]);
     });
 
     // Pendant l'édition des sommets
@@ -773,12 +758,113 @@ document.addEventListener('DOMContentLoaded', function () {
         edit: false,
     });
 
+    // ---- Ajustement interactif du trait de coupe ----
+    let splitLine = null;     // L.Polyline du trait
+    let splitHandles = [];    // [markerP1, markerP2, markerMid]
+    let splitPolygonGeoJson = null;
+
+    function splitHandleIcon(mid) {
+        return L.divIcon({ className: '', html: '<div class="split-handle' + (mid ? ' mid' : '') + '"></div>', iconSize: [16, 16], iconAnchor: [8, 8] });
+    }
+
+    function startSplitAdjust(ll1, ll2) {
+        const p = dataMap[splitTargetId];
+        if (!p || !p.geoJson) { alert('Contour introuvable pour cette parcelle'); return; }
+        try { splitPolygonGeoJson = JSON.parse(p.geoJson); } catch (e2) { alert('Contour invalide'); return; }
+
+        clearSplitAdjust();
+        splitLine = L.polyline([ll1, ll2], { color: '#dc2626', weight: 3, dashArray: '6 4' }).addTo(splitPreviewLayer);
+
+        const m1 = L.marker(ll1, { draggable: true, icon: splitHandleIcon(false), zIndexOffset: 1000 });
+        const m2 = L.marker(ll2, { draggable: true, icon: splitHandleIcon(false), zIndexOffset: 1000 });
+        const mm = L.marker(midLatLng(ll1, ll2), { draggable: true, icon: splitHandleIcon(true), zIndexOffset: 1000 });
+        splitHandles = [m1, m2, mm];
+        splitHandles.forEach(m => m.addTo(map));
+
+        m1.on('drag', function () { mm.setLatLng(midLatLng(m1.getLatLng(), m2.getLatLng())); updateSplitPreview(); });
+        m2.on('drag', function () { mm.setLatLng(midLatLng(m1.getLatLng(), m2.getLatLng())); updateSplitPreview(); });
+
+        // Poignée centrale : translation de tout le trait
+        let lastMid = null;
+        mm.on('dragstart', function () { lastMid = mm.getLatLng(); });
+        mm.on('drag', function () {
+            const cur = mm.getLatLng();
+            const dLat = cur.lat - lastMid.lat, dLng = cur.lng - lastMid.lng;
+            lastMid = cur;
+            [m1, m2].forEach(function (m) {
+                const ll = m.getLatLng();
+                m.setLatLng([ll.lat + dLat, ll.lng + dLng]);
+            });
+            updateSplitPreview();
+        });
+
+        document.getElementById('split-bar-text').textContent = '✂ Déplacez les poignées pour ajuster la coupe';
+        document.getElementById('btn-split-validate').style.display = '';
+        updateSplitPreview();
+    }
+
+    function midLatLng(a, b) {
+        return L.latLng((a.lat + b.lat) / 2, (a.lng + b.lng) / 2);
+    }
+
+    let splitPartsLayer = null;
+    function updateSplitPreview() {
+        const ll1 = splitHandles[0].getLatLng();
+        const ll2 = splitHandles[1].getLatLng();
+        splitLine.setLatLngs([ll1, ll2]);
+
+        if (splitPartsLayer) { splitPreviewLayer.removeLayer(splitPartsLayer); splitPartsLayer = null; }
+        const result = splitPolygonByLine(splitPolygonGeoJson, [[ll1.lng, ll1.lat], [ll2.lng, ll2.lat]]);
+        const surfEl = document.getElementById('split-surfaces');
+        const btn = document.getElementById('btn-split-validate');
+
+        if (!result) {
+            splitResult = null;
+            surfEl.innerHTML = '<span class="text-warning">La ligne ne coupe pas la parcelle</span>';
+            btn.disabled = true;
+            return;
+        }
+        splitResult = result;
+        splitPartsLayer = L.featureGroup([
+            L.geoJSON(result.partA, { style: { color: '#2563eb', weight: 2, fillOpacity: 0.4 }, interactive: false }),
+            L.geoJSON(result.partB, { style: { color: '#dc2626', weight: 2, fillOpacity: 0.4 }, interactive: false }),
+        ]).addTo(splitPreviewLayer);
+        splitLine.bringToFront();
+
+        const surfaceA = turf.area(result.partA) / 10000;
+        const surfaceB = turf.area(result.partB) / 10000;
+        surfEl.innerHTML = '<span class="sa">' + surfaceA.toFixed(2) + ' ha</span> / <span class="sb">' + surfaceB.toFixed(2) + ' ha</span>';
+        btn.disabled = false;
+    }
+
+    function clearSplitAdjust() {
+        splitHandles.forEach(m => map.removeLayer(m));
+        splitHandles = [];
+        splitLine = null;
+        splitPartsLayer = null;
+        splitPreviewLayer.clearLayers();
+        document.getElementById('split-surfaces').innerHTML = '';
+        document.getElementById('btn-split-validate').style.display = 'none';
+        document.getElementById('split-bar-text').textContent = '✂ Tracez une ligne traversant la parcelle pour la couper en 2';
+    }
+
+    document.getElementById('btn-split-validate').addEventListener('click', function () {
+        if (!splitResult) return;
+        const surfaceA = turf.area(splitResult.partA) / 10000;
+        const surfaceB = turf.area(splitResult.partB) / 10000;
+        document.getElementById('split-surface-a').textContent = surfaceA.toFixed(4) + ' ha';
+        document.getElementById('split-surface-b').textContent = surfaceB.toFixed(4) + ' ha';
+        $('#modal-split').modal('show');
+    });
+
     function enterSplitMode(id) {
         if (mergeMode) exitMergeMode();
         if (drawMode) exitDrawMode();
         map.closePopup();
         splitMode = true;
         splitTargetId = id;
+        document.getElementById('split-name-a').value = '';
+        document.getElementById('split-name-b').value = '';
 
         splitOriginalLayer = layerMap[id];
         if (splitOriginalLayer) map.removeLayer(splitOriginalLayer);
@@ -793,7 +879,8 @@ document.addEventListener('DOMContentLoaded', function () {
         splitTargetId = null;
         splitOriginalLayer = null;
         splitResult = null;
-        splitPreviewLayer.clearLayers();
+        splitPolygonGeoJson = null;
+        clearSplitAdjust();
         document.getElementById('split-bar').classList.remove('visible');
         try { map.removeControl(splitDrawControl); } catch (e) {}
     }
@@ -836,9 +923,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     document.getElementById('btn-split-cancel').addEventListener('click', exitSplitMode);
 
-    $('#modal-split').on('hidden.bs.modal', function () {
-        if (splitMode && splitResult) exitSplitMode();
-    });
+    // Fermer la modale sans valider : on revient à l'ajustement du trait
 
     document.getElementById('btn-confirm-split').addEventListener('click', function () {
         const nameA = document.getElementById('split-name-a').value.trim();
