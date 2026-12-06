@@ -11,27 +11,36 @@
             <tr>
                 <th>Date</th>
                 <th>Matériel</th>
+                <th>Parcelle</th>
                 <th>Début</th>
                 <th>Fin</th>
-                <th>Parcelles</th>
+                <th class="text-right">Temps indicatif</th>
             </tr>
         </thead>
         <tbody>
             {% for travail in travaux %}
-                <tr>
+                {% set tps = travail.parcelles|sort((a, b) => (a.datetimeBegin ? a.datetimeBegin|date('U') : 0) <=> (b.datetimeBegin ? b.datetimeBegin|date('U') : 0)) %}
+                <tr class="table-active">
                     <td>{{ travail.date|date('d/m/Y') }}</td>
                     <td>{{ travail.materiel.name }}</td>
+                    <td class="text-muted">{{ tps|length }} parcelle{{ tps|length > 1 ? 's' : '' }}</td>
                     <td>{{ travail.datetimeBegin|date('H:i') }}</td>
                     <td>{{ travail.datetimeEnd|date('H:i') }}</td>
-                    <td>
-                        {% for tp in travail.parcelles %}
-                            {{ tp.parcelle.completeName }}{% if not loop.last %}, {% endif %}
-                        {% endfor %}
-                    </td>
+                    <td></td>
                 </tr>
+                {% for tp in tps %}
+                    <tr>
+                        <td></td>
+                        <td></td>
+                        <td>{{ tp.parcelle.completeName }}</td>
+                        <td>{{ tp.datetimeBegin ? tp.datetimeBegin|date('H:i') : '-' }}</td>
+                        <td>{{ tp.datetimeEnd ? tp.datetimeEnd|date('H:i') : '-' }}</td>
+                        <td class="text-right">{{ tp.datetimeBegin ? tp.dureeStr : '-' }}</td>
+                    </tr>
+                {% endfor %}
             {% else %}
                 <tr>
-                    <td colspan="5">Aucun travail enregistré.</td>
+                    <td colspan="6">Aucun travail enregistré.</td>
                 </tr>
             {% endfor %}
         </tbody>

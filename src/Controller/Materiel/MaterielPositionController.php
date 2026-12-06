@@ -19,6 +19,9 @@ use App\Entity\Materiel\MaterielTravailParcelle;
 
 class MaterielPositionController extends CommonController
 {
+    // Au-delà de cet écart entre 2 positions, on ne compte pas le temps (perte de signal, pause...)
+    private const MAX_GAP_SECONDS = 600;
+
     /**
      * POST /api/materiel/position
      *
@@ -76,7 +79,7 @@ class MaterielPositionController extends CommonController
                         if (!$geo || !isset($geo['coordinates'])) {
                             continue;
                         }
-                        if ($this->isPointInGeoJsonPolygon($lat, $lon, $geo)) {
+                        if (self::isPointInGeoJsonPolygon($lat, $lon, $geo)) {
                             $company = $candidateCompany;
                             $companyParcelles = $parcelles;
                             break 2;
@@ -99,6 +102,8 @@ class MaterielPositionController extends CommonController
         $em->persist($position);
 
         $travail = $em->getRepository(MaterielTravail::class)->findByMaterielCompanyDate($materiel, $company, $today);
+        // Heure de la position précédente (avant mise à jour du travail)
+        $previous = $travail ? clone $travail->datetimeEnd : null;
         if (!$travail) {
             $travail = new MaterielTravail();
             $travail->company = $company;
@@ -113,15 +118,12 @@ class MaterielPositionController extends CommonController
             $em->persist($travail);
         }
 
-        $alreadyLinked = [];
+        $linked = [];
         foreach ($travail->parcelles as $tp) {
-            $alreadyLinked[$tp->parcelle->id] = true;
+            $linked[$tp->parcelle->id] = $tp;
         }
 
         foreach ($companyParcelles as $parcelle) {
-            if (isset($alreadyLinked[$parcelle->id])) {
-                continue;
-            }
             if (!$parcelle->geoJson) {
                 continue;
             }
@@ -129,13 +131,34 @@ class MaterielPositionController extends CommonController
             if (!$geo || !isset($geo['coordinates'])) {
                 continue;
             }
-            if ($this->isPointInGeoJsonPolygon($lat, $lon, $geo)) {
+            if (!self::isPointInGeoJsonPolygon($lat, $lon, $geo)) {
+                continue;
+            }
+
+            $tp = $linked[$parcelle->id] ?? null;
+            if (!$tp) {
                 $tp = new MaterielTravailParcelle();
                 $tp->travail = $travail;
                 $tp->parcelle = $parcelle;
-                $em->persist($tp);
-                $alreadyLinked[$parcelle->id] = true;
+                $tp->datetimeBegin = $now;
+                $tp->duree = 0;
+                $travail->parcelles[] = $tp;
+                $linked[$parcelle->id] = $tp;
+            } else {
+                if (!$tp->datetimeBegin) {
+                    $tp->datetimeBegin = $now;
+                }
+                // La position précédente était déjà dans cette parcelle : on cumule l'écart
+                if ($previous && $tp->datetimeEnd
+                    && $tp->datetimeEnd->format('Y-m-d H:i:s') === $previous->format('Y-m-d H:i:s')) {
+                    $gap = $now->getTimestamp() - $previous->getTimestamp();
+                    if ($gap > 0 && $gap <= self::MAX_GAP_SECONDS) {
+                        $tp->duree = (int) $tp->duree + $gap;
+                    }
+                }
             }
+            $tp->datetimeEnd = $now;
+            $em->persist($tp);
         }
 
         $em->flush();
@@ -145,6 +168,9 @@ class MaterielPositionController extends CommonController
             $parcellesResult[] = [
                 'id'   => $tp->parcelle->id,
                 'name' => $tp->parcelle->completeName,
+                'datetime_begin' => $tp->datetimeBegin ? $tp->datetimeBegin->format('Y-m-d H:i:s') : null,
+                'datetime_end'   => $tp->datetimeEnd ? $tp->datetimeEnd->format('Y-m-d H:i:s') : null,
+                'duree'          => (int) $tp->duree,
             ];
         }
 
@@ -161,15 +187,15 @@ class MaterielPositionController extends CommonController
      * Ray-casting point-in-polygon on a GeoJSON Polygon or MultiPolygon.
      * GeoJSON coordinates are [longitude, latitude].
      */
-    private function isPointInGeoJsonPolygon(float $lat, float $lon, array $geo): bool
+    public static function isPointInGeoJsonPolygon(float $lat, float $lon, array $geo): bool
     {
         if ($geo['type'] === 'Polygon') {
-            return $this->isPointInRings($lat, $lon, $geo['coordinates']);
+            return self::isPointInRings($lat, $lon, $geo['coordinates']);
         }
 
         if ($geo['type'] === 'MultiPolygon') {
             foreach ($geo['coordinates'] as $rings) {
-                if ($this->isPointInRings($lat, $lon, $rings)) {
+                if (self::isPointInRings($lat, $lon, $rings)) {
                     return true;
                 }
             }
@@ -178,22 +204,22 @@ class MaterielPositionController extends CommonController
         return false;
     }
 
-    private function isPointInRings(float $lat, float $lon, array $rings): bool
+    public static function isPointInRings(float $lat, float $lon, array $rings): bool
     {
         $exterior = $rings[0];
-        if (!$this->raycast($lat, $lon, $exterior)) {
+        if (!self::raycast($lat, $lon, $exterior)) {
             return false;
         }
         // exclude holes
         for ($i = 1; $i < count($rings); $i++) {
-            if ($this->raycast($lat, $lon, $rings[$i])) {
+            if (self::raycast($lat, $lon, $rings[$i])) {
                 return false;
             }
         }
         return true;
     }
 
-    private function raycast(float $lat, float $lon, array $ring): bool
+    public static function raycast(float $lat, float $lon, array $ring): bool
     {
         $n = count($ring);
         $inside = false;

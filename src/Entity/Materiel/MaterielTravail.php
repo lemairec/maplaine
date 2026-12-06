@@ -32,4 +32,9 @@ class MaterielTravail
 
     #[ORM\OneToMany(targetEntity: 'App\Entity\Materiel\MaterielTravailParcelle', mappedBy: 'travail', cascade: ['persist'])]
     public $parcelles;
+
+    public function __construct()
+    {
+        $this->parcelles = new \Doctrine\Common\Collections\ArrayCollection();
+    }
 }
