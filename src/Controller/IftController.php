@@ -146,8 +146,9 @@ class IftController extends CommonController
                 foreach ($it->produits as $ip) {
                     $produit = $ip->produit;
                     $ephy = $produit->ephyProduit;
-                    // un produit sans Ephy compte s'il a une dose de référence saisie dans l'intervention
-                    if ($produit->type != 'phytos' || ($ephy == null && !$ip->doseReference)) {
+                    // un produit compte s'il a une dose de référence saisie dans l'intervention,
+                    // sinon seulement les phytos rattachés à Ephy
+                    if (!$ip->doseReference && ($produit->type != 'phytos' || $ephy == null)) {
                         continue;
                     }
                     $dose = $ip->getQuantityHa();
@@ -170,7 +171,6 @@ class IftController extends CommonController
                         $dose_ref = $ip->doseReference;
                         $dose_ref_unity = $produit->unity."/ha";
                         $ift = $dose / $dose_ref;
-                        $remarque = "dose de référence saisie";
                     } elseif ($ref == null) {
                         $ift = 1;
                         $remarque = "dose de référence non trouvée (IFT = 1)";
