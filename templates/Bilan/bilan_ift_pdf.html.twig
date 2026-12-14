@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <style type="text/css">
+        @page { margin: 1.2cm 1cm 1.4cm 1cm; }
+        body { font-family: "DejaVu Sans", sans-serif; font-size: 8.5pt; color: #222; }
+        h1 { font-size: 14pt; margin: 0 0 2px 0; }
+        h2 { font-size: 10.5pt; margin: 14px 0 4px 0; }
+        .sub { color: #666; margin-bottom: 10px; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+        th, td { padding: 3px 5px; border-bottom: 1px solid #ddd; text-align: left; }
+        th { background: #f0f0f0; }
+        .r { text-align: right; white-space: nowrap; }
+        .nw { white-space: nowrap; }
+        .total td { font-weight: bold; border-top: 1px solid #888; }
+        .parcelle td { font-weight: bold; border-top: 1px solid #888; }
+        .warn { color: #a00; font-size: 7.5pt; }
+        .alert { border: 1px solid #d9a400; background: #fff6d6; padding: 4px 6px; margin-bottom: 8px; }
+        .swatch { display: inline-block; width: 8px; height: 8px; margin-right: 4px; }
+        #footer { position: fixed; bottom: -0.9cm; left: 0; right: 0; color: #888; font-size: 7pt; }
+        .page-break { page-break-before: always; }
+    </style>
+</head>
+<body>
+<div id="footer">Bilan IFT {{ company_name }} - campagne {{ campagne.name }} - édité le {{ "now" | date("d/m/Y") }}</div>
+
+<h1>Bilan IFT - campagne {{ campagne.name }}</h1>
+<div class="sub">{{ company_name }}</div>
+
+{% if nb_sans_ref > 0 %}
+<div class="alert">{{ nb_sans_ref }} traitement(s) sans dose de référence trouvée pour la culture : IFT compté à 1.</div>
+{% endif %}
+
+{% macro ift_table(grp) %}
+<table>
+    <tr>
+        <th>Culture</th>
+        <th class="r">Surface (ha)</th>
+        <th class="r">IFT herbicide</th>
+        <th class="r">IFT hors herbicide</th>
+        <th class="r">IFT total</th>
+    </tr>
+    {% for c in grp.cultures %}
+    <tr>
+        <td><span class="swatch" style="background-color:{{ c.color }};"></span>{{ c.name }}</td>
+        <td class="r">{{ c.surface | number_format(2, ',', ' ') }}</td>
+        <td class="r">{{ c.ift_h | number_format(2, ',', ' ') }}</td>
+        <td class="r">{{ c.ift_hh | number_format(2, ',', ' ') }}</td>
+        <td class="r">{{ c.ift | number_format(2, ',', ' ') }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5"><i>Aucune parcelle</i></td></tr>
+    {% endfor %}
+    <tr class="total">
+        <td>Total</td>
+        <td class="r">{{ grp.total.surface | number_format(2, ',', ' ') }}</td>
+        <td class="r">{{ grp.total.ift_h | number_format(2, ',', ' ') }}</td>
+        <td class="r">{{ grp.total.ift_hh | number_format(2, ',', ' ') }}</td>
+        <td class="r">{{ grp.total.ift | number_format(2, ',', ' ') }}</td>
+    </tr>
+</table>
+{% endmacro %}
+
+{% for grp in groupes %}
+<h2>{{ grp.name }}</h2>
+{{ _self.ift_table(grp) }}
+{% endfor %}
+
+<h2>{{ exploitation.name }}</h2>
+{{ _self.ift_table(exploitation) }}
+
+<div class="page-break"></div>
+<h2>Détail par parcelle</h2>
+<table>
+    <tr>
+        <th class="nw">N°</th>
+        <th>Date</th>
+        <th>Produit</th>
+        <th class="r">Dose appliquée</th>
+        <th class="r">Dose de réf.</th>
+        <th class="r">IFT H</th>
+        <th class="r">IFT HH</th>
+        <th>Remarque</th>
+    </tr>
+    {% for p in parcelles %}
+    <tr class="parcelle">
+        <td class="nw">{{ p.numero }}</td>
+        <td colspan="4"><span class="swatch" style="background-color:{{ p.color }};"></span>{{ p.name }} - {{ p.culture }} - {{ p.surface | number_format(2, ',', ' ') }} ha{% if p.surface_engagee > 0 %} (engagée {{ p.surface_engagee | number_format(2, ',', ' ') }} ha){% endif %}</td>
+        <td class="r">{{ p.ift_h | number_format(2, ',', ' ') }}</td>
+        <td class="r">{{ p.ift_hh | number_format(2, ',', ' ') }}</td>
+        <td></td>
+    </tr>
+    {% for t in p.traitements %}
+    <tr>
+        <td></td>
+        <td>{{ t.date | date('d/m/Y') }}</td>
+        <td>{{ t.produit }}{% if t.amm %} ({{ t.amm }}){% endif %}</td>
+        <td class="r">{{ t.dose | number_format(3, ',', ' ') }} {{ t.unity }}/ha</td>
+        <td class="r">{% if t.dose_ref is not null %}{{ t.dose_ref | number_format(3, ',', ' ') }} {{ t.dose_ref_unity }}{% else %}-{% endif %}</td>
+        <td class="r">{% if t.herbicide %}{{ t.ift | number_format(2, ',', ' ') }}{% endif %}</td>
+        <td class="r">{% if not t.herbicide %}{{ t.ift | number_format(2, ',', ' ') }}{% endif %}</td>
+        <td class="warn">{{ t.remarque }}</td>
+    </tr>
+    {% endfor %}
+    {% endfor %}
+</table>
+</body>
+</html>

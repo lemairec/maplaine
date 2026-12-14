@@ -8,6 +8,8 @@ use Symfony\Component\OptionsResolver\OptionsResolver;
 
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
+use Symfony\Component\Form\Extension\Core\Type\IntegerType;
+use Symfony\Component\Form\Extension\Core\Type\NumberType;
 
 
 use App\Entity\Ilot;
@@ -26,6 +28,14 @@ class ParcelleType extends AbstractType
         $builder->add('ilot', EntityType::class, array(
             'class'        => Ilot::class,
             'choices' => $options['ilots'],
+            'required' => false
+        ));
+        $builder->add('number', IntegerType::class, array(
+            'label' => 'Numéro de parcelle (dans l\'îlot)',
+            'required' => false
+        ));
+        $builder->add('surfaceEngagee', NumberType::class, array(
+            'label' => 'Surface engagée (ha)',
             'required' => false
         ));
         $builder->add('culture', EntityType::class, array(

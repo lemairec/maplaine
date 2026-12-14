@@ -63,6 +63,14 @@ class Parcelle
     #[ORM\Column(name: 'comment', type: 'string', length: 2048, nullable: true)]
     public $comment;
 
+    // numéro de la parcelle dans l'îlot (Telepac)
+    #[ORM\Column(name: 'number', type: 'integer', nullable: true)]
+    public $number;
+
+    // surface engagée (MAEC, etc.) en ha : utilisée pour le bilan IFT
+    #[ORM\Column(name: 'surface_engagee', type: 'float', nullable: true)]
+    public $surfaceEngagee;
+
     #[ORM\OneToMany(targetEntity: 'App\Entity\Variete', mappedBy: 'parcelle', cascade: ['persist'])]
     #[ORM\OrderBy(['ordre' => 'ASC'])]
     public $varietes;
@@ -76,6 +84,20 @@ class Parcelle
     public $greleRdt;
     public $grelePrix;
     public $greleCapital;
+
+    // numéro de la forme "ilot-parcelle", ex : 1-2
+    public function getNumero(){
+        $ilot = $this->ilot ? $this->ilot->number : null;
+        $parcelle = $this->number;
+        if(($ilot === null || $parcelle === null) && preg_match('/I(\d+)-P(\d+)/i', (string) $this->completeName, $m)){
+            $ilot = $ilot ?? (int) $m[1];
+            $parcelle = $parcelle ?? (int) $m[2];
+        }
+        if($ilot === null && $parcelle === null){
+            return "";
+        }
+        return ($ilot ?? "?")."-".($parcelle ?? "?");
+    }
 
     public function getIlotName(){
         if($this->ilot){

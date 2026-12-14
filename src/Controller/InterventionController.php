@@ -63,7 +63,7 @@ class InterventionController extends CommonController
             $name = $intervention->name;
             $comment = $intervention->comment;
             foreach($intervention->produits as $produit){
-                $produitsIntervention[] = ["name" => $produit->name, "qty" => $produit->quantity];
+                $produitsIntervention[] = ["name" => $produit->name, "qty" => $produit->quantity, "dose_ref" => $produit->doseReference];
             }
             foreach($intervention->recoltes as $recolte){
                 $recoltesIntervention[] = ["datetime" => $recolte->datetime->format('d/m/Y H:i')
@@ -150,6 +150,8 @@ class InterventionController extends CommonController
             $it->intervention = $intervention;
             $it->name = ($produit["name"]);
             $it->quantity = $this->parseFloat($produit["qty"]);
+            $doseRef = trim((string) ($produit["dose_ref"] ?? ""));
+            $it->doseReference = $doseRef !== "" && $this->parseFloat($doseRef) > 0 ? $this->parseFloat($doseRef) : null;
             $em->getRepository(InterventionProduit::class)->save($it, $campagne);
         }
 

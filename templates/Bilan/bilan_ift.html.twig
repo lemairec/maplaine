@@ -1,0 +1,104 @@
+{% extends 'base_agri.html.twig' %}
+
+{% macro ift_table(grp) %}
+    <table class="table table-sm">
+        <tr>
+            <th>Culture</th>
+            <th class="text-right">Surface</th>
+            <th class="text-right">IFT herbicide</th>
+            <th class="text-right">IFT hors herbicide</th>
+            <th class="text-right">IFT total</th>
+        </tr>
+        {% for c in grp.cultures %}
+        <tr>
+            <td style="background-color:{{ c.color }};">{{ c.name }}</td>
+            <td class="text-right">{{ c.surface | showHa }}</td>
+            <td class="text-right">{{ c.ift_h | number_format(2, ',', ' ') }}</td>
+            <td class="text-right">{{ c.ift_hh | number_format(2, ',', ' ') }}</td>
+            <td class="text-right"><b>{{ c.ift | number_format(2, ',', ' ') }}</b></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5"><i>Aucune parcelle</i></td></tr>
+        {% endfor %}
+        <tr>
+            <th>Total</th>
+            <th class="text-right">{{ grp.total.surface | showHa }}</th>
+            <th class="text-right">{{ grp.total.ift_h | number_format(2, ',', ' ') }}</th>
+            <th class="text-right">{{ grp.total.ift_hh | number_format(2, ',', ' ') }}</th>
+            <th class="text-right">{{ grp.total.ift | number_format(2, ',', ' ') }}</th>
+        </tr>
+    </table>
+{% endmacro %}
+
+{% block body %}
+<div class="toto">
+    <div class="card">
+        <div class="card-header">
+            Bilan IFT - campagne {{ campagne.name }}
+            <a class="btn btn-primary btn-sm float-right ml-2" href="{{ url('bilan_ift_csv') }}">Exporter (csv)</a>
+            <a class="btn btn-primary btn-sm float-right" href="{{ url('bilan_ift_pdf') }}">Exporter (pdf)</a>
+        </div>
+        {% if nb_sans_ref > 0 %}
+        <div class="card-body">
+            <div class="alert alert-warning mb-0">
+                {{ nb_sans_ref }} traitement(s) sans dose de référence trouvée pour la culture : IFT compté à 1.
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    {% for grp in groupes %}
+    <div class="card mt-3">
+        <div class="card-header"><b>{{ grp.name }}</b></div>
+        {{ _self.ift_table(grp) }}
+    </div>
+    {% endfor %}
+
+    <div class="card mt-3">
+        <div class="card-header"><b>{{ exploitation.name }}</b></div>
+        {{ _self.ift_table(exploitation) }}
+    </div>
+
+    <div class="card mt-3">
+        <div class="card-header"><b>Détail par parcelle</b></div>
+        <table class="table table-sm">
+            <tr>
+                <th>N°</th>
+                <th>Parcelle</th>
+                <th>Date</th>
+                <th>Produit</th>
+                <th class="text-right">Dose appliquée</th>
+                <th class="text-right">Dose de réf.</th>
+                <th class="text-right">IFT H</th>
+                <th class="text-right">IFT HH</th>
+                <th></th>
+            </tr>
+            {% for p in parcelles %}
+            <tr style="background-color:{{ p.color }};">
+                <th>{{ p.numero }}</th>
+                <th>{{ p.name }} {% if p.surface_engagee > 0 %}<span class="badge badge-success">engagée {{ p.surface_engagee | showHa }}</span>{% endif %}</th>
+                <th colspan="2">{{ p.culture }} - {{ p.surface | showHa }}</th>
+                <th></th>
+                <th></th>
+                <th class="text-right">{{ p.ift_h | number_format(2, ',', ' ') }}</th>
+                <th class="text-right">{{ p.ift_hh | number_format(2, ',', ' ') }}</th>
+                <th></th>
+            </tr>
+            {% for t in p.traitements %}
+            <tr>
+                <td></td>
+                <td></td>
+                <td>{{ t.date | date('d/m/Y') }}</td>
+                <td>{{ t.produit }} {% if t.amm %}<small class="text-muted">({{ t.amm }})</small>{% endif %}</td>
+                <td class="text-right">{{ t.dose | showUnityHa(t.unity) }}</td>
+                <td class="text-right">{% if t.dose_ref is not null %}{{ t.dose_ref | showUnity(t.dose_ref_unity) }}{% else %}-{% endif %}</td>
+                <td class="text-right">{% if t.herbicide %}{{ t.ift | number_format(2, ',', ' ') }}{% endif %}</td>
+                <td class="text-right">{% if not t.herbicide %}{{ t.ift | number_format(2, ',', ' ') }}{% endif %}</td>
+                <td><small class="text-danger">{{ t.remarque }}</small></td>
+            </tr>
+            {% endfor %}
+            {% endfor %}
+        </table>
+    </div>
+</div>
+{% endblock %}

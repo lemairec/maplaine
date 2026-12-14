@@ -178,6 +178,7 @@ class ImportTelepacController extends CommonController
                 $parcelle = new Parcelle();
                 $parcelle->campagne     = $campagne;
                 $parcelle->ilot         = $ilot;
+                $parcelle->number       = (int) $parcData['numero_parcelle'];
                 $parcelle->culture      = $culture;
                 $parcelle->active       = 1;
                 $parcelle->name         = $label;

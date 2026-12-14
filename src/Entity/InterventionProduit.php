@@ -34,6 +34,10 @@ class InterventionProduit
     #[ORM\Column(type: 'float')]
     public $quantity;
 
+    // dose de référence saisie (par ha, dans l'unité du produit) : prioritaire pour le calcul de l'IFT
+    #[ORM\Column(name: 'dose_reference', type: 'float', nullable: true)]
+    public $doseReference;
+
     function getPriceHa(){
         $price = $this->produit->price;
         return  $this->getQuantityHa()*$price;

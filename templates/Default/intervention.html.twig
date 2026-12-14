@@ -127,8 +127,12 @@
                             </div>
                             <div class="col-sm-6">
                                 <div class="row">
-                                    <div class="col-8  text-right">
+                                    <div class="col-3 text-right">
                                         soit ${ produit.qty | formatNumber2(total) } u/ha
+                                    </div>
+                                    <div class="col-5">
+                                        <input class="form-control" type="text" v-model:value="produit.dose_ref" placeholder="dose de réf. (u/ha)" title="Dose de référence (u/ha) pour l'IFT">
+                                        <small v-if="ift(produit) !== null">IFT : ${ ift(produit) }</small>
                                     </div>
                                     <div class="col-4 text-right">
                                         <button type="button" class="btn btn-danger" data-dismiss="modal" @click="removeRow(index)"><span class="oi oi-delete"></span></button>
@@ -367,6 +371,14 @@ $( function() {
             }
         },
         methods: {
+            ift: function (produit) {
+                var qty = parseFloat(String(produit.qty).replace(",", "."));
+                var ref = parseFloat(String(produit.dose_ref || "").replace(",", "."));
+                if (!ref || !this.total || isNaN(qty)) {
+                    return null;
+                }
+                return (qty / this.total / ref).toLocaleString('fr', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            },
             signalChange: function () {
                 this.total = 0;
                 for(var parcelle in this.intervention.parcelles){
@@ -386,7 +398,8 @@ $( function() {
                 }
                 this.intervention.produits.push({
                     name: produit,
-                    qty: 0
+                    qty: 0,
+                    dose_ref: ''
                 })
                 this.newProduit = '';
                 this.newQty = 0;
