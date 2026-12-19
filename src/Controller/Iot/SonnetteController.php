@@ -143,10 +143,7 @@ class SonnetteController extends CommonController
             return $this->redirectToRoute('silo_sonnettes');
         }
 
-        $sonnette_hists = [];
-        if($sonnette->last_update){
-            $sonnette_hists = $em->getRepository(SonnetteHist::class)->getForSonnette($sonnette, $duree);
-        }
+        $sonnette_hists = $em->getRepository(SonnetteHist::class)->getForSonnette($sonnette, $duree);
 
         return $this->render('Iot/sonnette.html.twig', array(
             'form' => $form->createView(),

@@ -13,4 +13,10 @@ class Kernel extends BaseKernel
 {
     use MicroKernelTrait;
 
+    public function boot(): void
+    {
+        //le php.ini peut etre en UTC : on force l'heure francaise (ete/hiver)
+        date_default_timezone_set('Europe/Paris');
+        parent::boot();
+    }
 }
