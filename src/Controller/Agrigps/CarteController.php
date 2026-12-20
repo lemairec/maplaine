@@ -12,6 +12,7 @@ use App\Controller\CommonController;
 use App\Entity\Agrigps\Balise;
 use App\Entity\Agrigps\GpsParcelle;
 use App\Entity\Agrigps\LigneGuidage;
+use App\Entity\Parcelle;
 use App\Service\Carte\EdigeoParser;
 use App\Service\Carte\KmlReader;
 use App\Service\Carte\ShapefileReader;
@@ -38,8 +39,32 @@ class CarteController extends CommonController
     public function carteAction(Request $request)
     {
         $this->check_user($request);
+        $em = $this->getDoctrine()->getManager();
+        $campagne = $this->getCurrentCampagne($request);
+
+        // Parcelles Ma Plaine de la campagne (surcouche en lecture seule)
+        $mpParcelles = [];
+        foreach ($em->getRepository(Parcelle::class)->getAllForCampagne($campagne) as $p) {
+            if (!$p->active || !$p->geoJson) continue;
+            $geo = json_decode($p->geoJson, true);
+            if (!is_array($geo) || !isset($geo['type'])) continue;
+            $mpParcelles[] = [
+                'id' => $p->id,
+                'name' => $p->completeName,
+                'surface' => $p->surface,
+                'culture' => $p->culture ? $p->culture->name : '',
+                'color' => ($p->culture && $p->culture->color) ? $p->culture->color : '#3388ff',
+                'geometry' => $geo,
+                'url' => $this->generateUrl('parcelle', ['parcelle_id' => $p->id]),
+            ];
+        }
+
         return $this->render('Carte/carte.html.twig', [
             'csrf_id' => self::CSRF_ID,
+            'mp_parcelles' => $mpParcelles,
+            'campagne' => $campagne,
+            'campagnes' => $this->campagnes,
+            'campagne_id' => $campagne->id,
         ]);
     }
 
