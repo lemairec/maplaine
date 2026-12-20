@@ -1,0 +1,970 @@
+{% extends 'base_agri.html.twig' %}
+
+{% block stylesheets %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+/* Pleine largeur malgré le .container du layout */
+.carte-layout {
+    display: flex;
+    height: calc(100vh - 130px);
+    min-height: 500px;
+    width: 100vw;
+    margin-left: calc(50% - 50vw);
+    border-top: 1px solid #dee2e6;
+}
+.carte-sidebar {
+    width: 330px; min-width: 280px;
+    background: #f8f9fa; border-right: 1px solid #dee2e6;
+    overflow-y: auto; padding: 10px;
+}
+.carte-map { flex: 1; position: relative; }
+#map { width: 100%; height: 100%; }
+#toolbar {
+    position: absolute; top: 10px; left: 54px; z-index: 1000;
+    display: flex; flex-direction: column;
+}
+#toolbar .btn { width: 170px; margin-bottom: 6px; }
+#status-bar {
+    position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 1000;
+    background: rgba(255,255,255,0.92); padding: 4px 14px; border-radius: 8px;
+    font-size: 0.85rem; box-shadow: 0 1px 4px rgba(0,0,0,.2); white-space: nowrap;
+}
+.gap-1 > * + * { margin-left: 4px; }
+.section-title { font-weight: 600; font-size: 0.95rem; }
+.carte-sidebar input[type=checkbox] { position: static; margin: 0 4px 0 0; cursor: pointer; vertical-align: middle; }
+.item-row { display: flex; align-items: center; padding: 2px 0; font-size: 0.82rem; }
+.item-row .label { flex: 1; min-width: 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-row .label:hover { text-decoration: underline dotted; }
+.folder-header { display: flex; align-items: center; padding: 3px 2px; border-radius: 4px; }
+.folder-header:hover { background: #e9ecef; }
+.folder-toggle { cursor: pointer; font-size: 0.85rem; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-children { padding-left: 12px; border-left: 2px solid #dee2e6; margin-left: 10px; margin-bottom: 2px; }
+.btn-xs { font-size: 0.7rem !important; padding: 1px 5px !important; line-height: 1.4 !important; flex-shrink: 0; }
+.vertex-handle {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #e67e22; border: 2px solid #fff; box-shadow: 0 0 2px rgba(0,0,0,.6); cursor: move;
+}
+.vertex-handle-mid {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: #fff; border: 2px solid #e67e22; opacity: .8; cursor: copy;
+}
+.small-form { font-size: 0.8rem; }
+/* En tracé / pose de balise, les couches existantes laissent passer les clics vers la carte */
+#map.drawing .leaflet-interactive { pointer-events: none; }
+@media (max-width: 768px) {
+    .carte-layout { flex-direction: column; height: auto; }
+    .carte-sidebar { width: 100%; max-height: 40vh; }
+    .carte-map { height: 65vh; }
+}
+</style>
+{% endblock %}
+
+{% block body %}
+<div class="carte-layout">
+    <!-- Panneau latéral -->
+    <div class="carte-sidebar">
+        <div class="card shadow-sm">
+            <div class="card-header p-2 d-flex justify-content-between align-items-center">
+                <span class="section-title"><input type="checkbox" id="cb-select-all" onclick="toggleAllVisible(this.checked)"> 📁 Mes données</span>
+                <div class="d-flex gap-1">
+                    <button id="btn-toggle-folders" class="btn btn-outline-secondary btn-sm" onclick="toggleAllFolders()" title="Tout ouvrir/fermer">▼</button>
+                    <button class="btn btn-primary btn-sm" onclick="startParcelle()">+ Dossier</button>
+                    <a class="btn btn-outline-primary btn-sm" href="{{ path('carte_import') }}" title="Importer Shapefile / KML / cadastre">⬆</a>
+                </div>
+            </div>
+            <div class="card-body p-2">
+                <!-- Formulaire dossier/parcelle -->
+                <div id="add-parcelle-form" class="mb-2 d-none">
+                    <input type="text" id="parcelle-nom" class="form-control form-control-sm mb-2" placeholder="Nom du dossier">
+                    <div class="border rounded p-2 mb-2 small-form">
+                        <div class="text-muted mb-1">Contour (optionnel)</div>
+                        <select id="parcelle-from-ligne" class="form-control form-control-sm mb-1" onchange="previewLigneAsParcelle(this.value)">
+                            <option value="">— Depuis une ligne —</option>
+                        </select>
+                        <div class="text-center text-muted my-1" style="font-size:0.72rem;">ou</div>
+                        <button class="btn btn-outline-primary btn-sm btn-block" onclick="startDrawingParcelle()">✏️ Dessiner sur la carte</button>
+                    </div>
+                    <button id="btn-redessiner" class="btn btn-outline-secondary btn-sm btn-block mb-1 d-none" onclick="redessinParcelle()">↺ Redessiner le contour</button>
+                    <p id="hint-vertex-edit" class="text-muted d-none mb-1" style="font-size:0.72rem;">
+                        🟠 glisser pour déplacer · ⚪ cliquer pour ajouter un point · clic droit pour supprimer
+                    </p>
+                    <p id="parcelle-area-info" class="d-none mb-1 small-form"><strong>Surface :</strong> <span id="parcelle-area-value"></span></p>
+                    <div class="d-flex gap-1">
+                        <button class="btn btn-success btn-sm flex-fill" onclick="saveParcelle()">✓ Enregistrer</button>
+                        <button class="btn btn-secondary btn-sm flex-fill" onclick="cancelParcelle()">✕ Annuler</button>
+                    </div>
+                </div>
+                <!-- Formulaire balise -->
+                <div id="add-balise-form" class="mb-2 d-none">
+                    <input type="text" id="balise-nom" class="form-control form-control-sm mb-1" placeholder="Nom de la balise">
+                    <select id="balise-parcelle" class="form-control form-control-sm mb-1">
+                        <option value="">-- Aucun dossier --</option>
+                    </select>
+                    <div class="d-flex gap-1">
+                        <button class="btn btn-success btn-sm flex-fill" onclick="confirmBalise()">✓ Enregistrer</button>
+                        <button class="btn btn-secondary btn-sm flex-fill" onclick="cancelBalise()">✕ Annuler</button>
+                    </div>
+                </div>
+                <!-- Formulaire ligne -->
+                <div id="add-ligne-form" class="mb-2 d-none">
+                    <input type="text" id="ligne-nom" class="form-control form-control-sm mb-1" placeholder="Nom de la ligne">
+                    <select id="ligne-parcelle" class="form-control form-control-sm mb-1">
+                        <option value="">-- Aucun dossier --</option>
+                    </select>
+                    <div class="d-flex gap-1">
+                        <button class="btn btn-success btn-sm flex-fill" onclick="confirmLigne()">✓ Enregistrer</button>
+                        <button class="btn btn-secondary btn-sm flex-fill" onclick="cancelLigne()">✕ Annuler</button>
+                    </div>
+                </div>
+                <!-- Arbre des données -->
+                <div id="data-tree"><small class="text-muted">Chargement…</small></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Carte -->
+    <div class="carte-map">
+        <div id="map"></div>
+        <div id="toolbar">
+            <button id="btn-balise" class="btn btn-warning btn-sm shadow">📍 Ajouter balise</button>
+            <button id="btn-line" class="btn btn-success btn-sm shadow">➡️ Ligne de guidage</button>
+            <button id="btn-clear-map" class="btn btn-secondary btn-sm shadow">🗑️ Effacer carte</button>
+        </div>
+        <div id="status-bar">Mode : <span id="mode-label">Navigation</span></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block javascripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+var CARTE_CSRF = {{ csrf_token(csrf_id)|json_encode|raw }};
+var CARTE_URL = {
+    data:      {{ path('carte_api_data')|json_encode|raw }},
+    parcelles: {{ path('carte_api_parcelle_new')|json_encode|raw }},
+    balises:   {{ path('carte_api_balise_new')|json_encode|raw }},
+    lignes:    {{ path('carte_api_ligne_new')|json_encode|raw }},
+    isoxml:    function(id) { return {{ path('carte_parcelle_isoxml', {id: '__ID__'})|json_encode|raw }}.replace('__ID__', id); },
+    parcelleCsv: function(id) { return {{ path('carte_parcelle_csv', {id: '__ID__'})|json_encode|raw }}.replace('__ID__', id); },
+    ligneCsv:  function(id) { return {{ path('carte_ligne_csv', {id: '__ID__'})|json_encode|raw }}.replace('__ID__', id); }
+};
+
+// Appel JSON vers l'API ; rejette avec le message du serveur en cas d'erreur.
+function api(method, url, body) {
+    var opts = { method: method, credentials: 'same-origin', headers: { 'X-CSRF-Token': CARTE_CSRF } };
+    if (body !== undefined) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+    }
+    return fetch(url, opts).then(function(r) {
+        return r.json().catch(function() { return {}; }).then(function(d) {
+            if (!r.ok) throw new Error(d.msg || ('Erreur ' + r.status));
+            return d;
+        });
+    });
+}
+function showError(e) { alert(e.message); }
+
+document.addEventListener('DOMContentLoaded', function() {
+    // ── Carte ──────────────────────────────────────────────────────────────
+    var map = L.map('map', { maxZoom: 22 }).setView([46.8, 2.35], 6);
+    window.map = map;
+
+    var planLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 22, maxNativeZoom: 19, attribution: '© OpenStreetMap'
+    });
+    var satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 22, maxNativeZoom: 19, attribution: 'Tiles © Esri'
+    });
+
+    // Géoplateforme IGN (WMTS) : photo aérienne et cadastre (Parcellaire Express)
+    function ignLayer(layer, style, tms, format, options) {
+        return L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0' +
+            '&LAYER=' + layer + '&STYLE=' + encodeURIComponent(style) + '&TILEMATRIXSET=' + tms +
+            '&FORMAT=' + format + '&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
+            Object.assign({ maxZoom: 22, maxNativeZoom: 19, attribution: '© IGN' }, options));
+    }
+    var orthoIgnLayer = ignLayer('ORTHOIMAGERY.ORTHOPHOTOS', 'normal', 'PM_0_19', 'image/jpeg');
+    var cadastreLayer = ignLayer('CADASTRALPARCELS.PARCELLAIRE_EXPRESS', 'PCI vecteur', 'PM_0_19', 'image/png',
+        { minZoom: 13, attribution: '© IGN — cadastre DGFiP' });
+
+    var baseLayers = { 'Plan': planLayer, 'Satellite': satelliteLayer, 'Photo IGN': orthoIgnLayer };
+    var overlays = { 'Cadastre': cadastreLayer };
+    L.control.layers(baseLayers, overlays, { position: 'topright' }).addTo(map);
+
+    // Mémorise le fond et l'affichage du cadastre d'une visite à l'autre
+    var savedBase = localStorage.getItem('carte.base');
+    (baseLayers[savedBase] || planLayer).addTo(map);
+    if (localStorage.getItem('carte.cadastre') !== '0') cadastreLayer.addTo(map);
+    map.on('baselayerchange', function(e) { localStorage.setItem('carte.base', e.name); });
+    map.on('overlayadd overlayremove', function(e) {
+        if (e.layer === cadastreLayer) localStorage.setItem('carte.cadastre', e.type === 'overlayadd' ? '1' : '0');
+    });
+
+    var mode = 'navigate';
+    var pendingBalise = null;
+    var linePoints = [];
+    var currentPolyline = null;
+    var editingLigneId = null;
+    var parcellePoints = [];
+    var currentParcellePolygon = null;
+    var editingParcelleId = null;
+    var vertexHandles = [];
+    var mapMarkers = {};
+    var mapPolylines = {};
+    var mapPolylineVertices = {};
+    var mapParcelles = {};
+    var mapParcelleVertices = {};
+
+    var parcelles = [];
+    var balises = [];
+    var lignes = [];
+    var collapsedFolders = {};
+    var hiddenLayers = new Set(); // clés : 'b_<id>', 'l_<id>', 'p_<id>'
+    var firstLoad = true;
+
+    function setVisible(key, layer, visible) {
+        if (visible) {
+            hiddenLayers.delete(key);
+            if (layer && !map.hasLayer(layer)) layer.addTo(map);
+        } else {
+            hiddenLayers.add(key);
+            if (layer && map.hasLayer(layer)) map.removeLayer(layer);
+        }
+    }
+    function toggleBaliseVisible(id, visible) {
+        setVisible('b_' + id, mapMarkers[id], visible);
+        renderTree();
+    }
+    function toggleLigneVisible(id, visible) {
+        setVisible('l_' + id, mapPolylines[id], visible);
+        setLigneVerticesVisible(id, visible);
+        renderTree();
+    }
+    function toggleFolderVisible(pid, visible) {
+        balises.filter(function(b) { return b.parcelle_id === pid; })
+               .forEach(function(b) { setVisible('b_' + b.id, mapMarkers[b.id], visible); });
+        lignes.filter(function(l) { return l.parcelle_id === pid; })
+              .forEach(function(l) { setVisible('l_' + l.id, mapPolylines[l.id], visible); setLigneVerticesVisible(l.id, visible); });
+        setVisible('p_' + pid, mapParcelles[pid], visible);
+        setParcelleVerticesVisible(pid, visible);
+        renderTree();
+    }
+    function setLigneVerticesVisible(lid, visible) {
+        var layer = mapPolylineVertices[lid];
+        if (!layer) return;
+        if (visible) { if (!map.hasLayer(layer)) layer.addTo(map); }
+        else { if (map.hasLayer(layer)) map.removeLayer(layer); }
+    }
+    function setParcelleVerticesVisible(pid, visible) {
+        var layer = mapParcelleVertices[pid];
+        if (!layer) return;
+        if (visible) { if (!map.hasLayer(layer)) layer.addTo(map); }
+        else { if (map.hasLayer(layer)) map.removeLayer(layer); }
+    }
+
+    function setMode(m) {
+        mode = m;
+        var labels = {
+            navigate: 'Navigation',
+            balise: 'Cliquez sur la carte pour poser une balise',
+            line: 'Cliquez pour tracer — double-clic pour terminer',
+            parcelle: 'Cliquez pour dessiner la parcelle (3 pts min) — double-clic pour terminer'
+        };
+        document.getElementById('mode-label').textContent = labels[m] || m;
+        var drawing = (m === 'line' || m === 'parcelle' || m === 'balise');
+        document.getElementById('map').classList.toggle('drawing', drawing);
+        if (drawing) map.closePopup();
+        // Pas de zoom au double-clic pendant un tracé (il sert à terminer)
+        if (m === 'line' || m === 'parcelle') map.doubleClickZoom.disable();
+        else map.doubleClickZoom.enable();
+    }
+
+    // Le double-clic produit deux clics au même endroit : on retire les doublons finaux.
+    function dropTrailingDuplicates(points) {
+        while (points.length > 1 && points[points.length - 1].equals(points[points.length - 2])) points.pop();
+    }
+
+    // ── Édition des sommets (déplacer / ajouter / supprimer) ────────────────
+    function clearVertexHandles() {
+        vertexHandles.forEach(function(m) { map.removeLayer(m); });
+        vertexHandles = [];
+        document.getElementById('hint-vertex-edit').classList.add('d-none');
+        document.getElementById('parcelle-area-info').classList.add('d-none');
+    }
+
+    function updateParcelleAreaDisplay() {
+        var info = document.getElementById('parcelle-area-info');
+        if (parcellePoints.length < 3) { info.classList.add('d-none'); return; }
+        var pts = parcellePoints.map(function(p) { return [p.lat, p.lng]; });
+        document.getElementById('parcelle-area-value').textContent = formatArea(geodesicArea(pts));
+        info.classList.remove('d-none');
+    }
+
+    function renderShapeHandles(points, layer, closed, minPoints) {
+        clearVertexHandles();
+        if (closed) updateParcelleAreaDisplay();
+        if (!layer || points.length < minPoints) return;
+        document.getElementById('hint-vertex-edit').classList.remove('d-none');
+        var n = points.length;
+        var segCount = closed ? n : n - 1;
+        for (var i = 0; i < n; i++) {
+            (function(i) {
+                var handle = L.marker(points[i], {
+                    draggable: true,
+                    icon: L.divIcon({ className: 'vertex-handle', iconSize: [14, 14] })
+                }).addTo(map);
+                handle.on('click', function(ev) { L.DomEvent.stop(ev); });
+                handle.on('drag', function(ev) {
+                    points[i] = ev.target.getLatLng();
+                    layer.setLatLngs(points);
+                });
+                handle.on('dragend', function() { renderShapeHandles(points, layer, closed, minPoints); });
+                handle.on('contextmenu', function(ev) {
+                    L.DomEvent.stop(ev);
+                    if (points.length <= minPoints) return;
+                    points.splice(i, 1);
+                    layer.setLatLngs(points);
+                    renderShapeHandles(points, layer, closed, minPoints);
+                });
+                vertexHandles.push(handle);
+
+                if (i < segCount) {
+                    var next = points[(i + 1) % n];
+                    var mid = L.latLng((points[i].lat + next.lat) / 2, (points[i].lng + next.lng) / 2);
+                    var midHandle = L.marker(mid, {
+                        icon: L.divIcon({ className: 'vertex-handle-mid', iconSize: [9, 9] })
+                    }).addTo(map);
+                    midHandle.on('click', function(ev) {
+                        L.DomEvent.stop(ev);
+                        points.splice(i + 1, 0, mid);
+                        layer.setLatLngs(points);
+                        renderShapeHandles(points, layer, closed, minPoints);
+                    });
+                    vertexHandles.push(midHandle);
+                }
+            })(i);
+        }
+    }
+    function renderVertexHandles() { renderShapeHandles(parcellePoints, currentParcellePolygon, true, 3); }
+    function renderLigneHandles() { renderShapeHandles(linePoints, currentPolyline, false, 2); }
+
+    function startLigne() {
+        setMode('line');
+        linePoints = [];
+        editingLigneId = null;
+        if (currentPolyline) { map.removeLayer(currentPolyline); currentPolyline = null; }
+        clearVertexHandles();
+    }
+
+    function startParcelle() {
+        parcellePoints = [];
+        clearVertexHandles();
+        if (currentParcellePolygon) { map.removeLayer(currentParcellePolygon); currentParcellePolygon = null; }
+        editingParcelleId = null;
+        document.getElementById('parcelle-nom').value = '';
+        document.getElementById('parcelle-from-ligne').value = '';
+        document.getElementById('btn-redessiner').classList.add('d-none');
+        document.getElementById('add-parcelle-form').classList.remove('d-none');
+        setMode('navigate');
+    }
+
+    document.getElementById('btn-balise').onclick = function() { setMode('balise'); };
+    document.getElementById('btn-line').onclick = startLigne;
+    document.getElementById('btn-clear-map').onclick = function() {
+        Object.values(mapMarkers).forEach(function(m) { map.removeLayer(m); });
+        Object.values(mapPolylines).forEach(function(p) { map.removeLayer(p); });
+        Object.values(mapPolylineVertices).forEach(function(v) { map.removeLayer(v); });
+        Object.values(mapParcelles).forEach(function(p) { map.removeLayer(p); });
+        Object.values(mapParcelleVertices).forEach(function(v) { map.removeLayer(v); });
+        mapMarkers = {}; mapPolylines = {}; mapPolylineVertices = {}; mapParcelles = {}; mapParcelleVertices = {};
+        if (currentPolyline) { map.removeLayer(currentPolyline); currentPolyline = null; }
+        if (currentParcellePolygon) { map.removeLayer(currentParcellePolygon); currentParcellePolygon = null; }
+        clearVertexHandles();
+        if (pendingBalise) { map.removeLayer(pendingBalise.marker); pendingBalise = null; }
+        linePoints = []; parcellePoints = [];
+        setMode('navigate');
+    };
+
+    map.on('click', function(e) {
+        if (mode === 'balise') {
+            if (pendingBalise) map.removeLayer(pendingBalise.marker);
+            var m = L.marker(e.latlng, {
+                icon: L.divIcon({ className: '', html: '<div style="font-size:24px;">📍</div>', iconAnchor: [12, 24] })
+            }).addTo(map);
+            pendingBalise = { lat: e.latlng.lat, lng: e.latlng.lng, marker: m };
+            document.getElementById('add-balise-form').classList.remove('d-none');
+            setMode('navigate');
+        } else if (mode === 'line') {
+            linePoints.push(e.latlng);
+            if (currentPolyline) {
+                currentPolyline.setLatLngs(linePoints);
+            } else {
+                currentPolyline = L.polyline(linePoints, { color: '#e67e22', weight: 4, dashArray: '8,6' }).addTo(map);
+            }
+            renderLigneHandles();
+        } else if (mode === 'parcelle') {
+            parcellePoints.push(e.latlng);
+            if (currentParcellePolygon) {
+                currentParcellePolygon.setLatLngs(parcellePoints);
+            } else {
+                currentParcellePolygon = L.polygon(parcellePoints, {
+                    color: '#2980b9', weight: 2, fillColor: '#2980b9', fillOpacity: 0.15, dashArray: '6,4'
+                }).addTo(map);
+            }
+            renderVertexHandles();
+        }
+    });
+
+    map.on('dblclick', function(e) {
+        if (mode === 'line') dropTrailingDuplicates(linePoints);
+        if (mode === 'parcelle') dropTrailingDuplicates(parcellePoints);
+        if (mode === 'line' && linePoints.length >= 2) {
+            currentPolyline.setLatLngs(linePoints);
+            document.getElementById('add-ligne-form').classList.remove('d-none');
+            setMode('navigate');
+            renderLigneHandles();
+        } else if (mode === 'parcelle' && parcellePoints.length >= 3) {
+            currentParcellePolygon.setLatLngs(parcellePoints);
+            document.getElementById('add-parcelle-form').classList.remove('d-none');
+            document.getElementById('btn-redessiner').classList.remove('d-none');
+            document.getElementById('parcelle-from-ligne').value = '';
+            setMode('navigate');
+            renderVertexHandles();
+        }
+    });
+
+    // ── Chargement et rendu ────────────────────────────────────────────────
+    function loadAll() {
+        return api('GET', CARTE_URL.data).then(function(d) {
+            parcelles = d.parcelles;
+            balises  = d.balises;
+            lignes   = d.lignes;
+            reconcileMapLayers();
+            updateParcelleSelects();
+            updateLigneForParcelleSelect();
+            renderTree();
+            if (firstLoad) { firstLoad = false; fitAll(); }
+        }).catch(showError);
+    }
+
+    function fitAll() {
+        var b = L.latLngBounds([]);
+        [mapMarkers, mapPolylines, mapParcelles].forEach(function(group) {
+            Object.values(group).forEach(function(l) {
+                b.extend(l.getBounds ? l.getBounds() : l.getLatLng());
+            });
+        });
+        if (b.isValid()) map.fitBounds(b, { padding: [30, 30], maxZoom: 17 });
+    }
+
+    function reconcileMapLayers() {
+        // Supprimer les couches des éléments supprimés
+        Object.keys(mapMarkers).forEach(function(id) {
+            if (!balises.find(function(b) { return b.id === parseInt(id); })) {
+                map.removeLayer(mapMarkers[id]); delete mapMarkers[id];
+            }
+        });
+        Object.keys(mapPolylines).forEach(function(id) {
+            if (!lignes.find(function(l) { return l.id === parseInt(id); })) {
+                map.removeLayer(mapPolylines[id]); delete mapPolylines[id];
+                if (mapPolylineVertices[id]) { map.removeLayer(mapPolylineVertices[id]); delete mapPolylineVertices[id]; }
+            }
+        });
+        Object.keys(mapParcelles).forEach(function(id) {
+            if (!parcelles.find(function(p) { return p.id === parseInt(id); })) {
+                map.removeLayer(mapParcelles[id]); delete mapParcelles[id];
+                if (mapParcelleVertices[id]) { map.removeLayer(mapParcelleVertices[id]); delete mapParcelleVertices[id]; }
+            }
+        });
+        // Ajouter les nouvelles couches (en respectant hiddenLayers)
+        balises.forEach(function(b) {
+            if (!mapMarkers[b.id]) {
+                var m = L.marker([b.lat, b.lng], {
+                    icon: L.divIcon({ className: '', html: '<div style="font-size:22px;">📍</div>', iconAnchor: [11, 22] })
+                }).bindPopup(esc(b.nom));
+                if (!hiddenLayers.has('b_' + b.id)) m.addTo(map);
+                mapMarkers[b.id] = m;
+            }
+        });
+        lignes.forEach(function(l) {
+            if (!mapPolylines[l.id]) {
+                var pts = l.points.map(function(pt) { return [pt[0], pt[1]]; });
+                var pl = L.polyline(pts, { color: '#27ae60', weight: 4 }).bindPopup(esc(l.nom));
+                if (!hiddenLayers.has('l_' + l.id)) pl.addTo(map);
+                mapPolylines[l.id] = pl;
+
+                var vertices = L.layerGroup(pts.map(function(pt, i) {
+                    return withCoordPopup(L.circleMarker(pt, {
+                        radius: 4, color: '#fff', weight: 1, fillColor: '#27ae60', fillOpacity: 1
+                    }), l.nom + ' — point ' + (i + 1));
+                }));
+                if (!hiddenLayers.has('l_' + l.id)) vertices.addTo(map);
+                mapPolylineVertices[l.id] = vertices;
+            }
+        });
+        parcelles.forEach(function(p) {
+            if (p.geometry && p.geometry.length && !mapParcelles[p.id]) {
+                var poly = L.polygon(p.geometry, {
+                    color: '#2980b9', weight: 2, fillColor: '#2980b9', fillOpacity: 0.12
+                }).bindPopup('📁 ' + esc(p.nom) + '<br>' + formatArea(geodesicArea(p.geometry)));
+                if (!hiddenLayers.has('p_' + p.id)) poly.addTo(map);
+                mapParcelles[p.id] = poly;
+
+                var vertices = L.layerGroup(p.geometry.map(function(pt, i) {
+                    return withCoordPopup(L.circleMarker(pt, {
+                        radius: 4, color: '#fff', weight: 1, fillColor: '#2980b9', fillOpacity: 1
+                    }), '📁 ' + p.nom + ' — point ' + (i + 1));
+                }));
+                if (!hiddenLayers.has('p_' + p.id)) vertices.addTo(map);
+                mapParcelleVertices[p.id] = vertices;
+            }
+        });
+    }
+
+    // Coordonnées d'un sommet au clic (en mode navigation seulement).
+    function withCoordPopup(marker, title) {
+        marker.on('click', function(ev) {
+            if (mode !== 'navigate') return;
+            L.DomEvent.stop(ev);
+            var ll = ev.target.getLatLng();
+            var lat = ll.lat.toFixed(7), lng = ll.lng.toFixed(7);
+            L.popup()
+                .setLatLng(ll)
+                .setContent('<b>' + esc(title) + '</b><br>Lat : ' + lat + '<br>Lon : ' + lng +
+                            '<br><small class="text-muted">' + lat + ', ' + lng + '</small>')
+                .openOn(map);
+        });
+        return marker;
+    }
+
+    function byNom(a, b) {
+        return a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' });
+    }
+
+    function toggleAllVisible(visible) {
+        balises.forEach(function(b) { setVisible('b_' + b.id, mapMarkers[b.id], visible); });
+        lignes.forEach(function(l) { setVisible('l_' + l.id, mapPolylines[l.id], visible); setLigneVerticesVisible(l.id, visible); });
+        parcelles.forEach(function(p) { setVisible('p_' + p.id, mapParcelles[p.id], visible); setParcelleVerticesVisible(p.id, visible); });
+        renderTree();
+    }
+
+    function updateSelectAllCheckbox() {
+        var cb = document.getElementById('cb-select-all');
+        var total = balises.length + lignes.length + parcelles.filter(function(p) { return p.geometry && p.geometry.length; }).length;
+        if (total === 0) { cb.checked = false; cb.indeterminate = false; return; }
+        var visCount = balises.filter(function(b) { return !hiddenLayers.has('b_' + b.id); }).length +
+                       lignes.filter(function(l) { return !hiddenLayers.has('l_' + l.id); }).length +
+                       parcelles.filter(function(p) { return p.geometry && p.geometry.length && !hiddenLayers.has('p_' + p.id); }).length;
+        cb.indeterminate = false;
+        if (visCount === total) cb.checked = true;
+        else if (visCount === 0) cb.checked = false;
+        else cb.indeterminate = true;
+    }
+
+    function getAllFolderKeys() {
+        var keys = parcelles.map(function(p) { return p.id; });
+        var hasOrphan = balises.some(function(b) { return !b.parcelle_id; }) || lignes.some(function(l) { return !l.parcelle_id; });
+        if (hasOrphan) keys.push('__orphan__');
+        return keys;
+    }
+
+    function toggleAllFolders() {
+        var keys = getAllFolderKeys();
+        var anyExpanded = keys.some(function(k) { return !collapsedFolders[k]; });
+        keys.forEach(function(k) { collapsedFolders[k] = anyExpanded; });
+        renderTree();
+    }
+
+    function updateToggleFoldersButton() {
+        var keys = getAllFolderKeys();
+        var btn = document.getElementById('btn-toggle-folders');
+        btn.disabled = !keys.length;
+        var anyExpanded = keys.some(function(k) { return !collapsedFolders[k]; });
+        btn.textContent = anyExpanded ? '▶' : '▼';
+        btn.title = anyExpanded ? 'Tout fermer' : 'Tout ouvrir';
+    }
+
+    function makeButton(cls, text, title, onclick) {
+        var b = document.createElement('button');
+        b.className = 'btn btn-xs ml-1 ' + cls;
+        b.textContent = text;
+        if (title) b.title = title;
+        b.onclick = onclick;
+        return b;
+    }
+    function makeLink(cls, text, title, href) {
+        var a = document.createElement('a');
+        a.className = 'btn btn-xs ml-1 ' + cls;
+        a.textContent = text;
+        a.title = title;
+        a.href = href;
+        return a;
+    }
+
+    function renderTree() {
+        var el = document.getElementById('data-tree');
+        el.innerHTML = '';
+        updateSelectAllCheckbox();
+        updateToggleFoldersButton();
+        if (!parcelles.length && !balises.length && !lignes.length) {
+            el.innerHTML = '<small class="text-muted">Aucune donnée. Utilisez les boutons de la carte pour commencer, ou importez un fichier.</small>';
+            return;
+        }
+        parcelles.slice().sort(byNom).forEach(function(p) {
+            var pBalises = balises.filter(function(b) { return b.parcelle_id === p.id; }).sort(byNom);
+            var pLignes  = lignes.filter(function(l)  { return l.parcelle_id  === p.id; }).sort(byNom);
+            var isCollapsed = !!collapsedFolders[p.id];
+            var hasChildren = pBalises.length > 0 || pLignes.length > 0;
+            var hasGeom = p.geometry && p.geometry.length;
+            var arrow = hasChildren ? (isCollapsed ? '▶' : '▼') : '·';
+
+            var header = document.createElement('div');
+            header.className = 'folder-header';
+            header.appendChild(makeFolderCheckbox(p.id, pBalises, pLignes));
+            var toggle = document.createElement('span');
+            toggle.className = 'folder-toggle ml-1';
+            toggle.textContent = arrow + ' 📁 ' + p.nom + (hasGeom ? ' (' + formatArea(geodesicArea(p.geometry)) + ')' : '');
+            toggle.title = p.nom;
+            toggle.onclick = function() { toggleFolder(p.id); };
+            header.appendChild(toggle);
+            if (hasGeom) {
+                header.appendChild(makeButton('btn-outline-secondary', '⌖', 'Centrer', function() { flyToParcelle(p.id); }));
+                header.appendChild(makeLink('btn-outline-success', '⬇', 'Exporter FendtONE (ISOXML)', CARTE_URL.isoxml(p.id)));
+                header.appendChild(makeLink('btn-outline-info', '📍', 'Exporter les points GPS (CSV)', CARTE_URL.parcelleCsv(p.id)));
+            }
+            header.appendChild(makeButton('btn-outline-secondary', '✎', 'Modifier', function() { editParcelle(p.id); }));
+            header.appendChild(makeButton('btn-danger', '🗑️', 'Supprimer', function() { deleteParcelle(p.id); }));
+            el.appendChild(header);
+
+            if (!isCollapsed) {
+                var children = document.createElement('div');
+                children.className = 'folder-children';
+                pBalises.forEach(function(b) { children.appendChild(makeBaliseRow(b)); });
+                pLignes.forEach(function(l)  { children.appendChild(makeLigneRow(l)); });
+                if (!hasChildren) {
+                    var empty = document.createElement('div');
+                    empty.style.cssText = 'font-size:0.75rem;color:#6c757d;padding:2px 0;';
+                    empty.textContent = 'Vide';
+                    children.appendChild(empty);
+                }
+                el.appendChild(children);
+            }
+        });
+
+        // Éléments sans dossier
+        var orphanB = balises.filter(function(b) { return !b.parcelle_id; }).sort(byNom);
+        var orphanL = lignes.filter(function(l)  { return !l.parcelle_id; }).sort(byNom);
+        if (orphanB.length || orphanL.length) {
+            var target = el;
+            if (parcelles.length) {
+                var isOrphanCollapsed = !!collapsedFolders['__orphan__'];
+                var sep = document.createElement('div');
+                sep.className = 'folder-header mt-1';
+                var t = document.createElement('span');
+                t.className = 'folder-toggle text-muted';
+                t.style.fontSize = '0.82rem';
+                t.textContent = (isOrphanCollapsed ? '▶' : '▼') + ' 📌 Sans dossier (' + (orphanB.length + orphanL.length) + ')';
+                t.onclick = function() { toggleFolder('__orphan__'); };
+                sep.appendChild(t);
+                el.appendChild(sep);
+                if (isOrphanCollapsed) return;
+                target = document.createElement('div');
+                target.className = 'folder-children';
+                el.appendChild(target);
+            }
+            orphanB.forEach(function(b) { target.appendChild(makeBaliseRow(b)); });
+            orphanL.forEach(function(l) { target.appendChild(makeLigneRow(l)); });
+        }
+    }
+
+    function toggleFolder(id) {
+        collapsedFolders[id] = !collapsedFolders[id];
+        renderTree();
+    }
+
+    function makeFolderCheckbox(pid, pBalises, pLignes) {
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        var total = pBalises.length + pLignes.length;
+        var visCount = pBalises.filter(function(b) { return !hiddenLayers.has('b_' + b.id); }).length +
+                       pLignes.filter(function(l)  { return !hiddenLayers.has('l_' + l.id); }).length;
+        if (total === 0) cb.checked = !hiddenLayers.has('p_' + pid);
+        else if (visCount === total) cb.checked = true;
+        else if (visCount === 0) cb.checked = false;
+        else cb.indeterminate = true;
+        cb.addEventListener('change', function() { toggleFolderVisible(pid, this.checked); });
+        return cb;
+    }
+
+    function makeBaliseRow(b) {
+        var row = document.createElement('div');
+        row.className = 'item-row';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !hiddenLayers.has('b_' + b.id);
+        cb.addEventListener('change', function() { toggleBaliseVisible(b.id, this.checked); });
+        row.appendChild(cb);
+        var label = document.createElement('span');
+        label.className = 'label';
+        label.textContent = '📍 ' + b.nom;
+        label.title = b.nom;
+        label.onclick = function() { flyTo(b.lat, b.lng); };
+        row.appendChild(label);
+        row.appendChild(makeButton('btn-danger', '🗑️', 'Supprimer', function() { deleteBalise(b.id); }));
+        return row;
+    }
+
+    function makeLigneRow(l) {
+        var row = document.createElement('div');
+        row.className = 'item-row';
+        var center = l.points[Math.floor(l.points.length / 2)];
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !hiddenLayers.has('l_' + l.id);
+        cb.addEventListener('change', function() { toggleLigneVisible(l.id, this.checked); });
+        row.appendChild(cb);
+        var label = document.createElement('span');
+        label.className = 'label';
+        label.textContent = '➡️ ' + l.nom;
+        label.title = l.nom;
+        label.onclick = function() { flyTo(center[0], center[1]); };
+        row.appendChild(label);
+        row.appendChild(makeLink('btn-outline-info', '📍', 'Exporter les points GPS (CSV)', CARTE_URL.ligneCsv(l.id)));
+        row.appendChild(makeButton('btn-outline-secondary', '✎', 'Modifier', function() { editLigne(l.id); }));
+        row.appendChild(makeButton('btn-danger', '🗑️', 'Supprimer', function() { deleteLigne(l.id); }));
+        return row;
+    }
+
+    function esc(s) {
+        return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // ── Surface (aire géodésique) ─────────────────────────────────────────
+    function geodesicArea(latlngs) {
+        var R = 6378137.0, d2r = Math.PI / 180, area = 0.0, n = latlngs.length;
+        if (n < 3) return 0;
+        for (var i = 0; i < n; i++) {
+            var p1 = latlngs[i], p2 = latlngs[(i + 1) % n];
+            area += ((p2[1] - p1[1]) * d2r) * (2 + Math.sin(p1[0] * d2r) + Math.sin(p2[0] * d2r));
+        }
+        return Math.abs(area * R * R / 2.0);
+    }
+
+    function formatArea(m2) {
+        if (m2 >= 10000) return (m2 / 10000).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' ha';
+        return Math.round(m2).toLocaleString('fr-FR') + ' m²';
+    }
+
+    // ── Dossiers / parcelles ───────────────────────────────────────────────
+    function flyToParcelle(id) {
+        if (mapParcelles[id]) map.fitBounds(mapParcelles[id].getBounds(), { padding: [20, 20] });
+    }
+
+    function fillSelect(sel, firstLabel, items) {
+        var current = sel.value;
+        sel.innerHTML = '';
+        sel.appendChild(new Option(firstLabel, ''));
+        items.forEach(function(it) { sel.appendChild(new Option(it.nom, it.id)); });
+        sel.value = current;
+    }
+    function updateParcelleSelects() {
+        ['balise-parcelle', 'ligne-parcelle'].forEach(function(selId) {
+            fillSelect(document.getElementById(selId), '-- Aucun dossier --', parcelles.slice().sort(byNom));
+        });
+    }
+    function updateLigneForParcelleSelect() {
+        fillSelect(document.getElementById('parcelle-from-ligne'), '— Depuis une ligne —', lignes.slice().sort(byNom));
+    }
+
+    function startDrawingParcelle() {
+        if (currentParcellePolygon) { map.removeLayer(currentParcellePolygon); currentParcellePolygon = null; }
+        clearVertexHandles();
+        parcellePoints = [];
+        document.getElementById('parcelle-from-ligne').value = '';
+        document.getElementById('add-parcelle-form').classList.add('d-none');
+        setMode('parcelle');
+    }
+
+    function previewLigneAsParcelle(ligneId) {
+        if (currentParcellePolygon) { map.removeLayer(currentParcellePolygon); currentParcellePolygon = null; }
+        clearVertexHandles();
+        parcellePoints = [];
+        if (!ligneId) return;
+        var l = lignes.find(function(x) { return x.id === parseInt(ligneId); });
+        if (!l || !l.points.length) return;
+        parcellePoints = l.points.map(function(c) { return L.latLng(c[0], c[1]); });
+        currentParcellePolygon = L.polygon(parcellePoints, {
+            color: '#8e44ad', weight: 2, fillColor: '#8e44ad', fillOpacity: 0.15, dashArray: '6,4'
+        }).addTo(map);
+        map.fitBounds(currentParcellePolygon.getBounds(), { padding: [30, 30] });
+        document.getElementById('btn-redessiner').classList.remove('d-none');
+        renderVertexHandles();
+    }
+
+    function editParcelle(id) {
+        cancelParcelle();
+        cancelLigne();
+        var p = parcelles.find(function(x) { return x.id === id; });
+        if (!p) return;
+        editingParcelleId = id;
+        document.getElementById('parcelle-nom').value = p.nom;
+        document.getElementById('parcelle-from-ligne').value = '';
+        document.getElementById('btn-redessiner').classList.remove('d-none');
+        document.getElementById('add-parcelle-form').classList.remove('d-none');
+        if (p.geometry && p.geometry.length) {
+            if (mapParcelles[id]) { map.removeLayer(mapParcelles[id]); delete mapParcelles[id]; }
+            if (mapParcelleVertices[id]) { map.removeLayer(mapParcelleVertices[id]); delete mapParcelleVertices[id]; }
+            parcellePoints = p.geometry.map(function(c) { return L.latLng(c[0], c[1]); });
+            currentParcellePolygon = L.polygon(parcellePoints, {
+                color: '#e67e22', weight: 2, fillColor: '#e67e22', fillOpacity: 0.15, dashArray: '6,4'
+            }).addTo(map);
+            map.fitBounds(currentParcellePolygon.getBounds(), { padding: [30, 30] });
+            renderVertexHandles();
+        }
+    }
+
+    function redessinParcelle() {
+        parcellePoints = [];
+        if (currentParcellePolygon) { map.removeLayer(currentParcellePolygon); currentParcellePolygon = null; }
+        clearVertexHandles();
+        document.getElementById('parcelle-from-ligne').value = '';
+        document.getElementById('btn-redessiner').classList.add('d-none');
+        document.getElementById('add-parcelle-form').classList.add('d-none');
+        setMode('parcelle');
+    }
+
+    function resetParcelleForm() {
+        if (currentParcellePolygon) { map.removeLayer(currentParcellePolygon); currentParcellePolygon = null; }
+        clearVertexHandles();
+        parcellePoints = [];
+        editingParcelleId = null;
+        document.getElementById('parcelle-nom').value = '';
+        document.getElementById('parcelle-from-ligne').value = '';
+        document.getElementById('btn-redessiner').classList.add('d-none');
+        document.getElementById('add-parcelle-form').classList.add('d-none');
+    }
+
+    function saveParcelle() {
+        var nom = document.getElementById('parcelle-nom').value.trim();
+        if (!nom) { alert('Nom requis.'); return; }
+        // null = contour inchangé en modification (aucun contour en création)
+        var geometry = parcellePoints.length >= 3 ? parcellePoints.map(function(p) { return [p.lat, p.lng]; }) : null;
+        var req = editingParcelleId
+            ? api('PUT', CARTE_URL.parcelles + '/' + editingParcelleId, { nom: nom, geometry: geometry })
+            : api('POST', CARTE_URL.parcelles, { nom: nom, geometry: geometry });
+        req.then(function() {
+            resetParcelleForm();
+            loadAll();
+        }).catch(showError);
+    }
+
+    function cancelParcelle() {
+        var wasEditing = !!editingParcelleId;
+        resetParcelleForm();
+        setMode('navigate');
+        if (wasEditing) loadAll();
+    }
+
+    function deleteParcelle(id) {
+        if (!confirm('Supprimer ce dossier ? Les balises et lignes associées seront aussi supprimées.')) return;
+        api('DELETE', CARTE_URL.parcelles + '/' + id).then(loadAll).catch(showError);
+    }
+
+    // ── Balises ────────────────────────────────────────────────────────────
+    function confirmBalise() {
+        var nom = document.getElementById('balise-nom').value.trim();
+        var parcelle_id = document.getElementById('balise-parcelle').value || null;
+        if (!nom || !pendingBalise) { alert('Nom requis et cliquez d\'abord sur la carte.'); return; }
+        api('POST', CARTE_URL.balises, { nom: nom, lat: pendingBalise.lat, lng: pendingBalise.lng, parcelle_id: parcelle_id })
+        .then(function() {
+            map.removeLayer(pendingBalise.marker);
+            pendingBalise = null;
+            document.getElementById('balise-nom').value = '';
+            document.getElementById('add-balise-form').classList.add('d-none');
+            loadAll();
+        }).catch(showError);
+    }
+
+    function cancelBalise() {
+        if (pendingBalise) { map.removeLayer(pendingBalise.marker); pendingBalise = null; }
+        document.getElementById('balise-nom').value = '';
+        document.getElementById('add-balise-form').classList.add('d-none');
+    }
+
+    function deleteBalise(id) {
+        if (!confirm('Supprimer cette balise ?')) return;
+        api('DELETE', CARTE_URL.balises + '/' + id).then(loadAll).catch(showError);
+    }
+
+    // ── Lignes de guidage ─────────────────────────────────────────────────
+    function confirmLigne() {
+        var nom = document.getElementById('ligne-nom').value.trim();
+        var parcelle_id = document.getElementById('ligne-parcelle').value || null;
+        if (!nom || linePoints.length < 2) { alert('Nom requis et tracez d\'abord une ligne.'); return; }
+        var pts = linePoints.map(function(p) { return [p.lat, p.lng]; });
+        var body = { nom: nom, points: pts, parcelle_id: parcelle_id };
+        var req = editingLigneId
+            ? api('PUT', CARTE_URL.lignes + '/' + editingLigneId, body)
+            : api('POST', CARTE_URL.lignes, body);
+        req.then(function() {
+            if (currentPolyline) { map.removeLayer(currentPolyline); currentPolyline = null; }
+            clearVertexHandles();
+            linePoints = [];
+            editingLigneId = null;
+            document.getElementById('ligne-nom').value = '';
+            document.getElementById('add-ligne-form').classList.add('d-none');
+            loadAll();
+        }).catch(showError);
+    }
+
+    function cancelLigne() {
+        if (currentPolyline) { map.removeLayer(currentPolyline); currentPolyline = null; }
+        clearVertexHandles();
+        linePoints = [];
+        var wasEditing = !!editingLigneId;
+        editingLigneId = null;
+        document.getElementById('ligne-nom').value = '';
+        document.getElementById('add-ligne-form').classList.add('d-none');
+        setMode('navigate');
+        if (wasEditing) loadAll();
+    }
+
+    function editLigne(id) {
+        cancelLigne();
+        cancelParcelle();
+        var l = lignes.find(function(x) { return x.id === id; });
+        if (!l) return;
+        editingLigneId = id;
+        document.getElementById('ligne-nom').value = l.nom;
+        document.getElementById('ligne-parcelle').value = l.parcelle_id || '';
+        document.getElementById('add-ligne-form').classList.remove('d-none');
+        if (mapPolylines[id]) { map.removeLayer(mapPolylines[id]); delete mapPolylines[id]; }
+        if (mapPolylineVertices[id]) { map.removeLayer(mapPolylineVertices[id]); delete mapPolylineVertices[id]; }
+        linePoints = l.points.map(function(c) { return L.latLng(c[0], c[1]); });
+        currentPolyline = L.polyline(linePoints, { color: '#e67e22', weight: 4, dashArray: '8,6' }).addTo(map);
+        map.fitBounds(currentPolyline.getBounds(), { padding: [30, 30] });
+        renderLigneHandles();
+    }
+
+    function deleteLigne(id) {
+        if (!confirm('Supprimer cette ligne ?')) return;
+        api('DELETE', CARTE_URL.lignes + '/' + id).then(loadAll).catch(showError);
+    }
+
+    function flyTo(lat, lng) { map.flyTo([lat, lng], 17); }
+
+    // Fonctions appelées depuis les attributs onclick du HTML
+    Object.assign(window, {
+        toggleAllVisible: toggleAllVisible, toggleAllFolders: toggleAllFolders,
+        startParcelle: startParcelle, previewLigneAsParcelle: previewLigneAsParcelle,
+        startDrawingParcelle: startDrawingParcelle, redessinParcelle: redessinParcelle,
+        saveParcelle: saveParcelle, cancelParcelle: cancelParcelle,
+        confirmBalise: confirmBalise, cancelBalise: cancelBalise,
+        confirmLigne: confirmLigne, cancelLigne: cancelLigne
+    });
+
+    loadAll();
+});
+</script>
+{% endblock %}

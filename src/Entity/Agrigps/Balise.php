@@ -38,4 +38,8 @@ class Balise
 
     #[ORM\Column(type: 'boolean')]
     public $enable = true;
+
+    // Dossier (nom de la GpsParcelle) auquel la balise est rattachée dans la page Carte
+    #[ORM\Column(type: 'string', length: 255, nullable: true)]
+    public $folder = null;
 }

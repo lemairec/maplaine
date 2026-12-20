@@ -1,0 +1,352 @@
+{% extends 'base_agri.html.twig' %}
+
+{% block stylesheets %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+#preview-map { height: 380px; border-radius: 6px; }
+#features-table { max-height: 260px; overflow-y: auto; font-size: 0.82rem; }
+#format-tabs .nav-link { cursor: pointer; }
+</style>
+{% endblock %}
+
+{% block body %}
+<div class="py-3" style="max-width:860px; margin:auto;">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="mb-0">Importer des données</h5>
+        <a href="{{ path('carte_editeur') }}" class="btn btn-outline-secondary btn-sm">← Retour à la carte</a>
+    </div>
+
+    <!-- Étape 1 : format -->
+    <div class="card shadow-sm mb-3">
+        <div class="card-header"><strong>1. Choisir le format</strong></div>
+        <div class="card-body">
+            <ul class="nav nav-tabs mb-3" id="format-tabs">
+                <li class="nav-item"><a class="nav-link active" data-format="shapefile">Shapefile</a></li>
+                <li class="nav-item"><a class="nav-link" data-format="kml">KML / Fendt</a></li>
+                <li class="nav-item"><a class="nav-link" data-format="cadastre">Cadastre</a></li>
+            </ul>
+
+            <!-- Shapefile -->
+            <div id="panel-shapefile">
+                <div class="form-row">
+                    <div class="col-sm-5 mb-2">
+                        <label class="small mb-1">.shp <span class="text-danger">*</span></label>
+                        <input type="file" id="file-shp" class="form-control-file" accept=".shp">
+                    </div>
+                    <div class="col-sm-5 mb-2">
+                        <label class="small mb-1">.dbf <span class="text-danger">*</span></label>
+                        <input type="file" id="file-dbf" class="form-control-file" accept=".dbf">
+                    </div>
+                    <div class="col-sm-2 d-flex align-items-end mb-2">
+                        <button class="btn btn-primary btn-sm btn-block" onclick="loadPreview()">Prévisualiser</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KML -->
+            <div id="panel-kml" class="d-none">
+                <div class="form-row">
+                    <div class="col-sm-10 mb-2">
+                        <label class="small mb-1">.kml, .kmz ou export Fendt (.zip) <span class="text-danger">*</span></label>
+                        <input type="file" id="file-kml" class="form-control-file" accept=".kml,.kmz,.zip">
+                        <small class="form-text text-muted">Vous pouvez déposer directement le fichier .zip exporté depuis le terminal Fendt.</small>
+                    </div>
+                    <div class="col-sm-2 d-flex align-items-end mb-2">
+                        <button class="btn btn-primary btn-sm btn-block" onclick="loadPreview()">Prévisualiser</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cadastre (EDIGEO) -->
+            <div id="panel-cadastre" class="d-none">
+                <div class="form-row">
+                    <div class="col-sm-10 mb-2">
+                        <label class="small mb-1">Archive EDIGEO (.tar.bz2 ou .zip) <span class="text-danger">*</span></label>
+                        <input type="file" id="file-cadastre" class="form-control-file" accept=".bz2,.zip">
+                        <small class="form-text text-muted">Export PCI Vecteur (<a href="https://cadastre.data.gouv.fr/datasets/plan-cadastral-informatise" target="_blank" rel="noopener">cadastre.data.gouv.fr</a>), une archive par feuille.</small>
+                    </div>
+                    <div class="col-sm-2 d-flex align-items-end mb-2">
+                        <button class="btn btn-primary btn-sm btn-block" onclick="loadPreview()">Prévisualiser</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="upload-error" class="text-danger mt-2 d-none"></div>
+        </div>
+    </div>
+
+    <!-- Étape 2 : aperçu -->
+    <div id="step2" class="d-none">
+        <div class="card shadow-sm mb-3">
+            <div class="card-header"><strong>2. Aperçu</strong> — <span id="count-label"></span></div>
+            <div class="card-body pb-2">
+                <div id="preview-map" class="mb-3"></div>
+                <div id="features-table"></div>
+            </div>
+        </div>
+
+        <!-- Étape 3 : options -->
+        <div class="card shadow-sm mb-3">
+            <div class="card-header"><strong>3. Options d'import</strong></div>
+            <div class="card-body">
+                <div class="form-row">
+                    <div class="col-sm-6">
+                        <label class="small mb-1">Champ utilisé comme nom</label>
+                        <select id="sel-nom-field" class="form-control form-control-sm"></select>
+                    </div>
+                </div>
+                <hr class="my-3">
+                <p class="small mb-1 font-weight-bold">📁 Dossier de regroupement</p>
+                <p class="text-muted" style="font-size:0.8rem;">Regroupe les lignes et points importés dans un dossier.</p>
+                <div class="form-row">
+                    <div class="col-sm-5">
+                        <input type="text" id="new-parcelle-nom" class="form-control form-control-sm" placeholder="Créer un nouveau dossier…" oninput="toggleParcelleSelect()">
+                    </div>
+                    <div class="col-sm-1 text-center pt-1 text-muted">ou</div>
+                    <div class="col-sm-6">
+                        <select id="sel-parcelle" class="form-control form-control-sm">
+                            <option value="">-- Dossier existant --</option>
+                            {% for p in parcelles|sort((a, b) => a.name <=> b.name) %}
+                            <option value="{{ p.id }}">{{ p.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div id="opt-polygons-parcelles" class="mt-3 d-none">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="chk-poly-parcelle" onchange="renderCountLabel()">
+                        <label class="form-check-label small" for="chk-poly-parcelle">
+                            Importer les polygones comme <strong>parcelles</strong> (dossiers avec contour) plutôt que lignes de guidage
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex">
+            <button id="btn-import" class="btn btn-success mr-2" onclick="doImport()">Importer</button>
+            <a href="{{ path('carte_editeur') }}" class="btn btn-secondary">Annuler</a>
+        </div>
+
+        <div id="import-result" class="mt-3 d-none alert"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block javascripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+var CARTE_CSRF = {{ csrf_token(csrf_id)|json_encode|raw }};
+// URL d'aperçu par format (la route n'accepte que shapefile|kml|cadastre)
+var PREVIEW_URL = {
+    shapefile: {{ path('carte_api_import_preview', {format: 'shapefile'})|json_encode|raw }},
+    kml:       {{ path('carte_api_import_preview', {format: 'kml'})|json_encode|raw }},
+    cadastre:  {{ path('carte_api_import_preview', {format: 'cadastre'})|json_encode|raw }}
+};
+var SAVE_URL = {{ path('carte_api_import_save')|json_encode|raw }};
+var CARTE_PAGE = {{ path('carte_editeur')|json_encode|raw }};
+
+var previewMap = null;
+var previewLayer = null;
+var parsedFeatures = [];
+var fields = [];
+var currentFormat = 'shapefile';
+
+function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function postJson(url, body) {
+    var opts = { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': CARTE_CSRF } };
+    if (body instanceof FormData) {
+        opts.body = body;
+    } else {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+    }
+    return fetch(url, opts).then(function(r) {
+        return r.json().catch(function() { return {}; }).then(function(d) {
+            if (!r.ok) throw new Error(d.msg || ('Erreur ' + r.status));
+            return d;
+        });
+    });
+}
+
+// Remplit le nom de dossier à partir du nom de fichier
+function autoFillDossier(filename) {
+    var nom = filename.replace(/\.tar\.bz2$/i, '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+    var input = document.getElementById('new-parcelle-nom');
+    if (!input.value.trim()) {
+        input.value = nom;
+        toggleParcelleSelect();
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    ['file-shp', 'file-kml', 'file-cadastre'].forEach(function(id) {
+        document.getElementById(id).addEventListener('change', function() {
+            if (this.files[0]) autoFillDossier(this.files[0].name);
+        });
+    });
+
+    document.querySelectorAll('#format-tabs .nav-link').forEach(function(tab) {
+        tab.addEventListener('click', function(ev) {
+            ev.preventDefault();
+            document.querySelectorAll('#format-tabs .nav-link').forEach(function(b) { b.classList.remove('active'); });
+            tab.classList.add('active');
+            currentFormat = tab.dataset.format;
+            ['shapefile', 'kml', 'cadastre'].forEach(function(f) {
+                document.getElementById('panel-' + f).classList.toggle('d-none', currentFormat !== f);
+            });
+            document.getElementById('step2').classList.add('d-none');
+            document.getElementById('upload-error').classList.add('d-none');
+        });
+    });
+});
+
+function loadPreview() {
+    var errEl = document.getElementById('upload-error');
+    errEl.classList.add('d-none');
+    var fd = new FormData();
+
+    if (currentFormat === 'shapefile') {
+        var shp = document.getElementById('file-shp').files[0];
+        var dbf = document.getElementById('file-dbf').files[0];
+        if (!shp || !dbf) { errEl.textContent = 'Veuillez sélectionner les fichiers .shp et .dbf.'; errEl.classList.remove('d-none'); return; }
+        fd.append('shp', shp);
+        fd.append('dbf', dbf);
+    } else if (currentFormat === 'kml') {
+        var kml = document.getElementById('file-kml').files[0];
+        if (!kml) { errEl.textContent = 'Veuillez sélectionner un fichier .kml, .kmz ou .zip.'; errEl.classList.remove('d-none'); return; }
+        fd.append('kml', kml);
+    } else {
+        var cad = document.getElementById('file-cadastre').files[0];
+        if (!cad) { errEl.textContent = 'Veuillez sélectionner une archive EDIGEO (.tar.bz2 ou .zip).'; errEl.classList.remove('d-none'); return; }
+        fd.append('cadastre', cad);
+    }
+
+    postJson(PREVIEW_URL[currentFormat], fd)
+    .then(function(data) {
+        parsedFeatures = data.features;
+        fields = data.fields;
+        // Cadastre : les polygones deviennent des parcelles par défaut
+        document.getElementById('chk-poly-parcelle').checked = currentFormat === 'cadastre';
+        renderPreview();
+    })
+    .catch(function(e) {
+        errEl.textContent = e.message;
+        errEl.classList.remove('d-none');
+    });
+}
+
+function polyAsParcelle() {
+    return document.getElementById('chk-poly-parcelle').checked;
+}
+
+function renderCountLabel() {
+    var count = function(t) { return parsedFeatures.filter(function(f) { return f.geometry.type === t; }).length; };
+    var points = count('Point'), polygons = count('Polygon'), lines = count('LineString');
+    var ignored = parsedFeatures.length - points - polygons - lines;
+    var parts = [];
+    if (points)   parts.push(points + ' balise(s)');
+    if (lines)    parts.push(lines + ' ligne(s) de guidage');
+    if (polygons) parts.push(polygons + (polyAsParcelle() ? ' parcelle(s)' : ' polygone(s) → lignes'));
+    if (ignored)  parts.push(ignored + ' ignoré(s)');
+    document.getElementById('count-label').textContent = parts.join(', ') || 'Aucune géométrie reconnue';
+    document.getElementById('opt-polygons-parcelles').classList.toggle('d-none', polygons === 0);
+}
+
+function renderPreview() {
+    document.getElementById('step2').classList.remove('d-none');
+    document.getElementById('import-result').classList.add('d-none');
+    document.getElementById('btn-import').disabled = false;
+    renderCountLabel();
+
+    if (!previewMap) {
+        previewMap = L.map('preview-map', { maxZoom: 22 }).setView([46.8, 2.35], 6);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 22, maxNativeZoom: 19, attribution: '© OpenStreetMap'
+        }).addTo(previewMap);
+    }
+    if (previewLayer) previewMap.removeLayer(previewLayer);
+
+    previewLayer = L.geoJSON({
+        type: 'FeatureCollection',
+        features: parsedFeatures.map(function(f) {
+            return { type: 'Feature', geometry: f.geometry, properties: f.attributes };
+        })
+    }, {
+        pointToLayer: function(f, latlng) {
+            return L.circleMarker(latlng, { radius: 6, color: '#e67e22', fillOpacity: 0.8 });
+        },
+        style: { color: '#27ae60', weight: 3 }
+    }).addTo(previewMap);
+
+    if (previewLayer.getBounds().isValid()) {
+        previewMap.fitBounds(previewLayer.getBounds(), { padding: [20, 20] });
+    }
+
+    var el = document.getElementById('features-table');
+    if (!fields.length) {
+        el.innerHTML = '';
+    } else {
+        var html = '<table class="table table-sm table-bordered mb-0"><thead><tr><th>#</th><th>Type</th>';
+        fields.forEach(function(f) { html += '<th>' + esc(f) + '</th>'; });
+        html += '</tr></thead><tbody>';
+        parsedFeatures.forEach(function(f, i) {
+            html += '<tr><td>' + (i + 1) + '</td><td>' + esc(f.geometry.type) + '</td>';
+            fields.forEach(function(k) { html += '<td>' + esc(String(f.attributes[k] ?? '')) + '</td>'; });
+            html += '</tr>';
+        });
+        el.innerHTML = html + '</tbody></table>';
+    }
+
+    var sel = document.getElementById('sel-nom-field');
+    sel.innerHTML = '';
+    sel.appendChild(new Option('-- Numéro de feature --', ''));
+    fields.forEach(function(f) {
+        var selected = f === 'name' || f === 'label';
+        sel.appendChild(new Option(f, f, selected, selected));
+    });
+}
+
+function doImport() {
+    var nomField = document.getElementById('sel-nom-field').value;
+    var new_parcelle_nom = document.getElementById('new-parcelle-nom').value.trim();
+    var parcelle_id = new_parcelle_nom ? null : (document.getElementById('sel-parcelle').value || null);
+    var asParcelle = polyAsParcelle();
+
+    var items = [];
+    parsedFeatures.forEach(function(f, i) {
+        var g = f.geometry;
+        var nom = nomField ? String(f.attributes[nomField] || '') : ('Feature ' + (i + 1));
+        if (g.type === 'Point' || g.type === 'LineString') {
+            items.push({ type: g.type, coordinates: g.coordinates, nom: nom });
+        } else if (g.type === 'Polygon') {
+            items.push(asParcelle
+                ? { type: 'Polygon', coordinates: g.coordinates, nom: nom }
+                : { type: 'LineString', coordinates: g.coordinates[0], nom: nom });
+        }
+    });
+
+    var btn = document.getElementById('btn-import');
+    btn.disabled = true;
+    var el = document.getElementById('import-result');
+    postJson(SAVE_URL, { items: items, parcelle_id: parcelle_id, new_parcelle_nom: new_parcelle_nom })
+    .then(function(d) {
+        el.className = 'mt-3 alert alert-success';
+        el.innerHTML = esc(d.msg) + ' — <a href="' + CARTE_PAGE + '">Retour à la carte</a>';
+    })
+    .catch(function(e) {
+        btn.disabled = false;
+        el.className = 'mt-3 alert alert-danger';
+        el.textContent = e.message;
+    });
+}
+
+function toggleParcelleSelect() {
+    var hasNew = document.getElementById('new-parcelle-nom').value.trim().length > 0;
+    document.getElementById('sel-parcelle').disabled = hasNew;
+}
+</script>
+{% endblock %}

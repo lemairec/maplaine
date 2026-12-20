@@ -74,6 +74,15 @@ Ma Plaine</a>
                         </div>
                     </li>
                     <li class="nav-item"><a class="nav-link" href="{{ url('parcelles_map') }}">Parcelles</a></li>
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle" href="#" id="navbarDropdownCarte" role="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                            Carte
+                        </a>
+                        <div class="dropdown-menu" aria-labelledby="navbarDropdownCarte">
+                            <a class="dropdown-item" href="{{ url('carte_editeur') }}">Carte</a>
+                            <a class="dropdown-item" href="{{ url('carte_import') }}">Importer (Shapefile, KML, cadastre)</a>
+                        </div>
+                    </li>
                     <li class="nav-item"><a class="nav-link" href="{{ url('interventions') }}">Interventions</a></li>
 
                     <li class="nav-item dropdown">
