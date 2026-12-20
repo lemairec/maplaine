@@ -46,36 +46,24 @@ class SonnetteController extends CommonController
         $em->flush();
     }
 
-    //appele toutes les secondes par l'esp32, repond $SON;RING une seule fois par demande
-    //http://localhost:8000/sonnette/api_poll?company=dizy&sonnette=portail
-    #[Route(path: '/sonnette/api_poll', name: 'sonnette_api_poll')]
-    public function apiPoll(Request $request)
+    // listener : interroge le serveur chaque seconde, le serveur renvoie le compteur
+    // de passages ; s'il a augmente on sonne
+    //http://localhost:8000/sonnette/api_listener?company=dizy&sonnette=portail
+    #[Route(path: '/sonnette/api_listener', name: 'sonnette_api_listener')]
+    public function apiListener(Request $request)
     {
         $em = $this->getDoctrine()->getManager();
         $sonnette = $this->getSonnetteApi($em, $request);
 
-        $now = new DateTime();
-        $sonnette->last_update = $now;
-
-        $res = "\$SON;OFF";
-        if($sonnette->ring_request){
-            if($now->getTimestamp() - $sonnette->ring_request->getTimestamp() < self::RING_TIMEOUT_S){
-                $res = "\$SON;RING";
-                $sonnette->last_ring = $now;
-                $sonnette_hist = $em->getRepository(SonnetteHist::class)->getLastPending($sonnette);
-                if($sonnette_hist){
-                    $sonnette_hist->datetime_ring = $now;
-                }
-            }
-            $sonnette->ring_request = NULL;
-        }
-
+        $sonnette->last_update = new DateTime();
         $em->flush();
 
-        return new Response($res);
+        $count = $em->getRepository(SonnetteHist::class)->countForSonnette($sonnette);
+
+        return new Response("".$count);
     }
 
-    //declenche la sonnerie, l'esp32 la recupere au prochain poll
+    //declenche la sonnerie : incremente le compteur de passages, le listener sonne a son prochain appel
     //http://localhost:8000/sonnette/api_ring?company=dizy&sonnette=portail
     #[Route(path: '/sonnette/api_ring', name: 'sonnette_api_ring')]
     public function apiRing(Request $request)

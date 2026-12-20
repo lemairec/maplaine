@@ -16,6 +16,15 @@ class SonnetteHistRepository extends \Doctrine\ORM\EntityRepository
             ->getQuery()->getOneOrNullResult();
     }
 
+    //nombre total de passages (demandes de sonnerie) pour cette sonnette
+    function countForSonnette($sonnette){
+        return (int) $this->createQueryBuilder('p')
+            ->select('COUNT(p.id)')
+            ->where('p.sonnette = :sonnette')
+            ->setParameter('sonnette', $sonnette)
+            ->getQuery()->getSingleScalarResult();
+    }
+
     function getForSonnette($sonnette, $duree){
         $date = new DateTime();
         if($duree == "all"){
