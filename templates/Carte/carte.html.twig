@@ -96,7 +96,7 @@
                 <!-- Formulaire dossier/parcelle -->
                 <div id="add-parcelle-form" class="mb-2 d-none">
                     <input type="text" id="parcelle-nom" class="form-control form-control-sm mb-2" placeholder="Nom du dossier">
-                    <input type="text" id="parcelle-folder" list="folder-list" class="form-control form-control-sm mb-2" placeholder="Ranger dans le dossier… (optionnel)" title="Dossier ou groupe parent">
+                    <input type="text" id="parcelle-folder" list="folder-list" class="form-control form-control-sm mb-2" placeholder="Ranger dans le dossier… (optionnel)" title="Dossier parent ; « / » pour un sous-dossier, ex. Cadastre/ZR">
                     <datalist id="folder-list"></datalist>
                     <div class="border rounded p-2 mb-2 small-form">
                         <div class="text-muted mb-1">Contour (optionnel)</div>
@@ -758,30 +758,59 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // ── Arbre : dossiers, groupes et parcelles rangées ─────────────────────
-    // Une parcelle avec p.folder est rangée sous le dossier de ce nom s'il existe,
-    // sinon dans un « groupe » (ex. une section cadastrale importée).
+    // p.folder range une parcelle ; « / » imbrique les dossiers (« Cadastre/ZR (02264) »).
+    // Un premier niveau qui porte le nom d'un dossier réel s'y rattache, sinon c'est un « groupe ».
     function isTopLevel(p) { return !p.folder || p.folder === p.nom; }
-    function subParcelles(name) {
-        return parcelles.filter(function(p) { return p.folder === name && p.nom !== name; }).sort(byNom);
-    }
-    function dossierByName(name) {
-        return parcelles.find(function(p) { return p.nom === name && isTopLevel(p); });
-    }
-    function groupNames() {
-        var names = {};
-        parcelles.forEach(function(p) { if (!isTopLevel(p) && !dossierByName(p.folder)) names[p.folder] = true; });
-        return Object.keys(names);
-    }
-    function folderNames() {
-        return parcelles.filter(isTopLevel).map(function(p) { return p.nom; }).concat(groupNames())
-            .sort(function(a, b) { return a.localeCompare(b, 'fr', { sensitivity: 'base' }); });
+    function splitFolder(f) { return f.split('/').map(function(x) { return x.trim(); }).filter(Boolean); }
+    function descendantsOf(path) {
+        return parcelles.filter(function(p) {
+            return !isTopLevel(p) && (p.folder === path || p.folder.indexOf(path + '/') === 0);
+        });
     }
 
-    // Éléments affichables d'un dossier réel (p) ou d'un groupe (name)
-    function folderItems(p, name) {
+    // Construit l'arbre : { nom: node } avec node = { name, path, real, groups, parcelles }
+    function buildTree() {
+        var top = {};
+        function node(container, name, path) {
+            return container[name] || (container[name] = { name: name, path: path, real: null, groups: {}, parcelles: [] });
+        }
+        parcelles.filter(isTopLevel).forEach(function(p) { node(top, p.nom, p.nom).real = p; });
+        parcelles.filter(function(p) { return !isTopLevel(p); }).forEach(function(p) {
+            var container = top, n = null, path = '';
+            splitFolder(p.folder).forEach(function(seg) {
+                path = path ? path + '/' + seg : seg;
+                n = node(container, seg, path);
+                container = n.groups;
+            });
+            if (n) n.parcelles.push(p);
+        });
+        return top;
+    }
+    function sortedNodes(container) {
+        return Object.keys(container).map(function(k) { return container[k]; })
+            .sort(function(a, b) { return a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }); });
+    }
+    function eachNode(container, fn) {
+        sortedNodes(container).forEach(function(n) { fn(n); eachNode(n.groups, fn); });
+    }
+    function nodeKey(n) { return n.real ? n.real.id : 'g:' + n.path; }
+    // Parcelles rangées dans le nœud et ses sous-dossiers (sans le dossier réel lui-même)
+    function nodeParcelles(n) {
+        var out = n.parcelles.slice();
+        sortedNodes(n.groups).forEach(function(g) { out = out.concat(nodeParcelles(g)); });
+        return out;
+    }
+    function folderNames() {
+        var names = [];
+        eachNode(buildTree(), function(n) { names.push(n.path); });
+        return names.sort(function(a, b) { return a.localeCompare(b, 'fr', { sensitivity: 'base' }); });
+    }
+
+    // Éléments affichables d'un nœud (dossier réel ou groupe), sous-dossiers compris
+    function nodeItems(n) {
+        var p = n.real;
         return {
-            parcelles: (p ? [p] : []).concat(subParcelles(p ? p.nom : name))
-                .filter(function(x) { return x.geometry && x.geometry.length; }),
+            parcelles: (p ? [p] : []).concat(nodeParcelles(n)).filter(function(x) { return x.geometry && x.geometry.length; }),
             balises: p ? balises.filter(function(b) { return b.parcelle_id === p.id; }).sort(byNom) : [],
             lignes:  p ? lignes.filter(function(l) { return l.parcelle_id === p.id; }).sort(byNom) : []
         };
@@ -799,8 +828,8 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function getAllFolderKeys() {
-        var keys = parcelles.filter(isTopLevel).map(function(p) { return p.id; })
-            .concat(groupNames().map(function(n) { return 'g:' + n; }));
+        var keys = [];
+        eachNode(buildTree(), function(n) { keys.push(nodeKey(n)); });
         var hasOrphan = balises.some(function(b) { return !b.parcelle_id; }) || lignes.some(function(l) { return !l.parcelle_id; });
         if (hasOrphan) keys.push('__orphan__');
         return keys;
@@ -909,45 +938,42 @@ document.addEventListener('DOMContentLoaded', function() {
         return row;
     }
 
-    function renderDossier(el, p) {
-        var items = folderItems(p);
-        var subs = subParcelles(p.nom);
-        var hasChildren = subs.length || items.balises.length || items.lignes.length;
-        var area = areaText([p]);
-        var header = folderHeader(makeItemsCheckbox(items, 'p_' + p.id),
-            '📁 ' + p.nom + (area ? ' (' + area + ')' : '') + (subs.length ? ' · ' + subs.length + ' parcelle(s)' : ''),
-            p.nom, p.id, hasChildren);
-        parcelleButtons(p, header);
+    function renderNode(el, n) {
+        var p = n.real, key = nodeKey(n);
+        var subs = nodeParcelles(n);
+        var items = nodeItems(n);
+        var children = sortedNodes(n.groups);
+        var hasChildren = children.length || n.parcelles.length || items.balises.length || items.lignes.length;
+        var text;
+        if (p) {
+            var own = areaText([p]);
+            text = '📁 ' + n.name + (own ? ' (' + own + ')' : '') + (subs.length ? ' · ' + subs.length + ' parcelle(s)' : '');
+        } else {
+            var area = areaText(subs);
+            text = '🗂️ ' + n.name + ' · ' + subs.length + ' parcelle(s)' + (area ? ' (' + area + ')' : '');
+        }
+        var header = folderHeader(makeItemsCheckbox(items, p ? 'p_' + p.id : null), text, n.path, key, hasChildren);
+        if (p) {
+            parcelleButtons(p, header);
+        } else {
+            header.appendChild(makeButton('btn-outline-secondary', '⌖', 'Centrer', function() { flyToParcelles(subs); }));
+            header.appendChild(makeButton('btn-danger', '🗑️', 'Supprimer le groupe et ses parcelles', function() { deleteGroupe(n.path, subs.length); }));
+        }
         el.appendChild(header);
-        if (isCollapsed(p.id)) return;
-        var children = document.createElement('div');
-        children.className = 'folder-children';
-        subs.forEach(function(x) { children.appendChild(makeParcelleRow(x)); });
-        items.balises.forEach(function(b) { children.appendChild(makeBaliseRow(b)); });
-        items.lignes.forEach(function(l) { children.appendChild(makeLigneRow(l)); });
+        if (isCollapsed(key)) return;
+        var box = document.createElement('div');
+        box.className = 'folder-children';
+        children.forEach(function(g) { renderNode(box, g); });
+        n.parcelles.slice().sort(byNom).forEach(function(x) { box.appendChild(makeParcelleRow(x)); });
+        items.balises.forEach(function(b) { box.appendChild(makeBaliseRow(b)); });
+        items.lignes.forEach(function(l) { box.appendChild(makeLigneRow(l)); });
         if (!hasChildren) {
             var empty = document.createElement('div');
             empty.style.cssText = 'font-size:0.75rem;color:#6c757d;padding:2px 0;';
             empty.textContent = 'Vide';
-            children.appendChild(empty);
+            box.appendChild(empty);
         }
-        el.appendChild(children);
-    }
-
-    function renderGroupe(el, name) {
-        var subs = subParcelles(name);
-        var key = 'g:' + name;
-        var area = areaText(subs);
-        var header = folderHeader(makeItemsCheckbox(folderItems(null, name)),
-            '🗂️ ' + name + ' · ' + subs.length + ' parcelle(s)' + (area ? ' (' + area + ')' : ''), name, key, true);
-        header.appendChild(makeButton('btn-outline-secondary', '⌖', 'Centrer', function() { flyToGroupe(name); }));
-        header.appendChild(makeButton('btn-danger', '🗑️', 'Supprimer le groupe et ses parcelles', function() { deleteGroupe(name, subs.length); }));
-        el.appendChild(header);
-        if (isCollapsed(key)) return;
-        var children = document.createElement('div');
-        children.className = 'folder-children';
-        subs.forEach(function(x) { children.appendChild(makeParcelleRow(x)); });
-        el.appendChild(children);
+        el.appendChild(box);
     }
 
     function renderTree() {
@@ -960,17 +986,15 @@ document.addEventListener('DOMContentLoaded', function() {
             el.innerHTML = '<small class="text-muted">Aucune donnée. Utilisez les boutons de la carte pour commencer, ou importez un fichier.</small>';
             return;
         }
-        var entries = parcelles.filter(isTopLevel).map(function(p) { return { nom: p.nom, p: p }; })
-            .concat(groupNames().map(function(n) { return { nom: n, groupe: n }; }))
-            .sort(byNom);
-        entries.forEach(function(e) { if (e.p) renderDossier(el, e.p); else renderGroupe(el, e.groupe); });
+        var roots = sortedNodes(buildTree());
+        roots.forEach(function(n) { renderNode(el, n); });
 
         // Éléments sans dossier
         var orphanB = balises.filter(function(b) { return !b.parcelle_id; }).sort(byNom);
         var orphanL = lignes.filter(function(l)  { return !l.parcelle_id; }).sort(byNom);
         if (orphanB.length || orphanL.length) {
             var target = el;
-            if (entries.length) {
+            if (roots.length) {
                 var sep = folderHeader(document.createElement('span'),
                     '📌 Sans dossier (' + (orphanB.length + orphanL.length) + ')', '', '__orphan__', true);
                 sep.classList.add('mt-1');
@@ -991,9 +1015,9 @@ document.addEventListener('DOMContentLoaded', function() {
         folderNames().forEach(function(n) { dl.appendChild(new Option(n)); });
     }
 
-    function flyToGroupe(name) {
+    function flyToParcelles(list) {
         var b = L.latLngBounds([]);
-        subParcelles(name).forEach(function(x) { if (mapParcelles[x.id]) b.extend(mapParcelles[x.id].getBounds()); });
+        list.forEach(function(x) { if (mapParcelles[x.id]) b.extend(mapParcelles[x.id].getBounds()); });
         if (b.isValid()) map.fitBounds(b, { padding: [20, 20] });
     }
 
@@ -1177,7 +1201,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function deleteParcelle(id) {
         var p = parcelles.find(function(x) { return x.id === id; });
-        var n = p ? subParcelles(p.nom).length : 0;
+        var n = p ? descendantsOf(p.nom).length : 0;
         if (!confirm('Supprimer « ' + (p ? p.nom : '') + ' » ? Les balises et lignes associées' +
             (n ? ' et les ' + n + ' parcelle(s) rangées dedans' : '') + ' seront aussi supprimées.')) return;
         api('DELETE', CARTE_URL.parcelles + '/' + id).then(loadAll).catch(showError);

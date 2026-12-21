@@ -97,7 +97,7 @@
                 </div>
                 <hr class="my-3">
                 <p class="small mb-1 font-weight-bold">📁 Dossier de regroupement</p>
-                <p class="text-muted" style="font-size:0.8rem;">Range tout ce qui est importé (parcelles, lignes, points) dans un même dossier.</p>
+                <p class="text-muted" style="font-size:0.8rem;">Range tout ce qui est importé (parcelles, lignes, points) dans un même dossier. « / » crée des sous-dossiers : <code>Cadastre/ZR (02264)</code>.</p>
                 <div class="form-row">
                     <div class="col-sm-5">
                         <input type="text" id="new-parcelle-nom" class="form-control form-control-sm" placeholder="Créer un nouveau dossier…" oninput="toggleParcelleSelect()">
@@ -175,9 +175,9 @@ function postJson(url, body) {
 // Remplit le nom de dossier à partir du nom de fichier
 function autoFillDossier(filename) {
     var nom = filename.replace(/\.tar\.bz2$/i, '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-    // Feuille cadastrale edigeo-CCCCC000SS01 -> « SS (CCCCC) » (section, code INSEE)
+    // Feuille cadastrale edigeo-CCCCC000SS01 -> « Cadastre/SS (CCCCC) » (section, code INSEE)
     var m = filename.match(/edigeo-(\d{2}[0-9AB]\d{2})\d{3}([A-Z0-9]{2})\d{2}/i);
-    if (m) nom = m[2].replace(/^0/, '') + ' (' + m[1] + ')';
+    if (m) nom = 'Cadastre/' + m[2].replace(/^0/, '') + ' (' + m[1] + ')';
     var input = document.getElementById('new-parcelle-nom');
     if (!input.value.trim()) {
         input.value = nom;
