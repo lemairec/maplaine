@@ -123,6 +123,7 @@ class CarteController extends CommonController
             return new JsonResponse(['msg' => 'Un dossier porte déjà ce nom'], 409);
         }
         $p = $this->saveParcelleVersion($nom, $data['geometry'] ?? null, null);
+        $this->setParentFolder($p, $data['folder'] ?? null);
         $this->getDoctrine()->getManager()->flush();
         return new JsonResponse($this->parcelleJson($p), 201);
     }
@@ -146,6 +147,9 @@ class CarteController extends CommonController
             $this->renameFolder($old->name, $nom);
         }
         $p = $this->saveParcelleVersion($nom, $data['geometry'] ?? null, $old);
+        if (array_key_exists('folder', $data)) {
+            $this->setParentFolder($p, $data['folder']);
+        }
         $em->flush();
         return new JsonResponse($this->parcelleJson($p));
     }
@@ -159,18 +163,30 @@ class CarteController extends CommonController
         if (!$p) {
             return new JsonResponse(['msg' => 'Dossier introuvable'], 404);
         }
-        // On garde l'historique : toutes les versions passent inactives.
-        foreach ($em->getRepository(GpsParcelle::class)->getAllByNameCompany($p->name, $this->company) as $v) {
-            $v->active = false;
+        // Les parcelles rangées dans ce dossier partent avec lui
+        foreach ($this->parcellesInFolder($p->name) as $child) {
+            $this->removeParcelleAndChildren($child->name);
         }
-        foreach ($em->getRepository(Balise::class)->findBy(['company' => $this->company, 'folder' => $p->name]) as $b) {
-            $em->remove($b);
-        }
-        foreach ($em->getRepository(LigneGuidage::class)->findBy(['company' => $this->company, 'folder' => $p->name]) as $l) {
-            $em->remove($l);
-        }
+        $this->removeParcelleAndChildren($p->name);
         $em->flush();
         return new JsonResponse(['msg' => 'Dossier supprimé']);
+    }
+
+    /** Supprime un groupe (dossier sans contour propre) : toutes les parcelles qui y sont rangées. */
+    #[Route(path: '/carte/api/groupes', name: 'carte_api_groupe_delete', methods: ['DELETE'])]
+    public function groupeDeleteAction(Request $request)
+    {
+        if ($r = $this->guard($request)) return $r;
+        $nom = trim($this->json_body($request)['nom'] ?? '');
+        $children = $nom === '' ? [] : $this->parcellesInFolder($nom);
+        if (!$children) {
+            return new JsonResponse(['msg' => 'Groupe introuvable'], 404);
+        }
+        foreach ($children as $child) {
+            $this->removeParcelleAndChildren($child->name);
+        }
+        $this->getDoctrine()->getManager()->flush();
+        return new JsonResponse(['msg' => count($children) . ' parcelle(s) supprimée(s)']);
     }
 
     // ── Balises ──────────────────────────────────────────────────────────────
@@ -324,7 +340,10 @@ class CarteController extends CommonController
         $items = is_array($data['items'] ?? null) ? $data['items'] : [];
         $folder = $this->folderName($data['parcelle_id'] ?? null);
         $newFolder = trim($data['new_parcelle_nom'] ?? '');
-        // Le dossier ne sert qu'aux balises et lignes : pas de dossier vide pour un import de polygones seuls.
+        // Dossier où ranger les polygones importés (nouveau ou existant)
+        $polygonFolder = $newFolder !== '' ? $newFolder : $folder;
+        // Les balises et lignes ont besoin d'un vrai dossier ; un import de polygones seuls
+        // n'en crée pas (simple groupe, pas de parcelle sans contour envoyée à l'autoguidage).
         $hasChildren = (bool)array_filter($items, fn($i) => in_array($i['type'] ?? null, ['Point', 'LineString'], true));
         if (!$hasChildren) {
             $newFolder = '';
@@ -341,8 +360,8 @@ class CarteController extends CommonController
         foreach ($this->activeParcelles() as $p) {
             $usedNames[$p->name] = true;
         }
-        if ($newFolder !== '') {
-            $usedNames[$newFolder] = true;
+        if ($polygonFolder) {
+            $usedNames[$polygonFolder] = true;
         }
 
         foreach ($items as $item) {
@@ -373,7 +392,8 @@ class CarteController extends CommonController
                         $name = "$nom ($k)";
                     }
                     $usedNames[$name] = true;
-                    $this->saveParcelleVersion($name, array_map(fn($c) => [(float)$c[1], (float)$c[0]], $coords[0]), null);
+                    $np = $this->saveParcelleVersion($name, array_map(fn($c) => [(float)$c[1], (float)$c[0]], $coords[0]), null);
+                    $this->setParentFolder($np, $polygonFolder);
                     $counts['parcelles']++;
                     break;
                 default:
@@ -605,9 +625,47 @@ class CarteController extends CommonController
         return $p;
     }
 
+    /** Range une parcelle dans un dossier (data.folder) ; null ou vide = au premier niveau. */
+    private function setParentFolder(GpsParcelle $p, $folder): void
+    {
+        $folder = is_string($folder) ? trim($folder) : '';
+        $data = is_array($p->data) ? $p->data : (array)json_decode(json_encode($p->data), true);
+        if ($folder === '' || $folder === $p->name) {
+            unset($data['folder']);
+        } else {
+            $data['folder'] = $folder;
+        }
+        $p->data = $data;
+    }
+
+    /** Parcelles actives rangées dans le dossier $name. */
+    private function parcellesInFolder(string $name): array
+    {
+        return array_values(array_filter($this->activeParcelles(),
+            fn($p) => is_array($p->data) && ($p->data['folder'] ?? null) === $name && $p->name !== $name));
+    }
+
+    /** Désactive toutes les versions d'une parcelle et supprime ses balises et lignes. */
+    private function removeParcelleAndChildren(string $name): void
+    {
+        $em = $this->getDoctrine()->getManager();
+        // On garde l'historique : toutes les versions passent inactives.
+        foreach ($em->getRepository(GpsParcelle::class)->getAllByNameCompany($name, $this->company) as $v) {
+            $v->active = false;
+        }
+        foreach ([Balise::class, LigneGuidage::class] as $class) {
+            foreach ($em->getRepository($class)->findBy(['company' => $this->company, 'folder' => $name]) as $o) {
+                $em->remove($o);
+            }
+        }
+    }
+
     private function renameFolder(string $old, string $new): void
     {
         $em = $this->getDoctrine()->getManager();
+        foreach ($this->parcellesInFolder($old) as $child) {
+            $this->setParentFolder($child, $new);
+        }
         foreach ([Balise::class, LigneGuidage::class] as $class) {
             foreach ($em->getRepository($class)->findBy(['company' => $this->company, 'folder' => $old]) as $o) {
                 $o->folder = $new;
@@ -669,7 +727,8 @@ class CarteController extends CommonController
 
     private function parcelleJson(GpsParcelle $p): array
     {
-        return ['id' => $p->id, 'nom' => $p->name, 'geometry' => $this->contourLatLng($p) ?: null];
+        $folder = is_array($p->data) ? ($p->data['folder'] ?? null) : null;
+        return ['id' => $p->id, 'nom' => $p->name, 'geometry' => $this->contourLatLng($p) ?: null, 'folder' => $folder ?: null];
     }
 
     private function baliseJson(Balise $b, array $folderIds): array
