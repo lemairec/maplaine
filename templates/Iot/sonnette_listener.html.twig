@@ -1,0 +1,23 @@
+{% extends 'base_form.html.twig' %}
+
+{% block body_form %}
+
+    <div class="card">
+        <div class="card-header">
+            <div class="d-flex w-100 justify-content-between align-items-center">
+                <span>Listener (carillon)</span>
+                <a class="btn btn-outline-danger btn-sm" href="{{ url("silo_sonnette_listener_delete", {'id': listener.id}) }}"
+                   onclick="return confirm('Supprimer ce listener ? Il sera recréé à son prochain appel.')">Supprimer</a>
+            </div>
+        </div>
+        <div class="list-group list-group-flush">
+            <div class="list-group-item">
+                <div class="row" style="min-height: 1.5rem;">
+                    {% include 'Iot/_sonnette_device.html.twig' with {'d': listener, 'url': url('silo_sonnette_listener', {'id': listener.id})} %}
+                    <div class="col-md-2">compteur : {{ listener.last_count ?? '-' }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+{% endblock %}

@@ -9,17 +9,16 @@ use Symfony\Component\HttpFoundation\Response;
 use DateTime;
 
 use App\Entity\Company;
-use App\Entity\Iot\Sonnette;
 use App\Entity\Iot\SonnetteHist;
+use App\Entity\Iot\SonnetteListener;
+use App\Entity\Iot\SonnetteSetter;
 
-use App\Form\Iot\SonnetteType;
+use App\Form\Iot\SonnetteListenerType;
+use App\Form\Iot\SonnetteSetterType;
 
 class SonnetteController extends CommonController
 {
-    //une demande plus vieille que ca n'est plus sonnee (esp32 hors ligne)
-    const RING_TIMEOUT_S = 30;
-
-    public function getSonnetteApi($em, Request $request){
+    private function getCompanyApi($em, Request $request){
         $company_str = $request->query->get("company");
         $sonnette_str = $request->query->get("sonnette");
 
@@ -30,49 +29,100 @@ class SonnetteController extends CommonController
         if($sonnette_str == null){
             throw new \Exception("not found sonnette_str : ".$company_str.",".$sonnette_str);
         }
-
-        return $em->getRepository(Sonnette::class)->getOrCreate($company, $sonnette_str);
+        return $company;
     }
 
-    public function ring($em, $sonnette){
-        $now = new DateTime();
-        $sonnette->ring_request = $now;
+    //enregistre la connexion d'un boitier (listener ou setter) : date, wifi (dBm), version
+    private function updateDevice($device, Request $request){
+        $device->last_update = new DateTime();
+        $wifi = $request->query->get("wifi");
+        if($wifi !== null && is_numeric($wifi)){
+            $device->last_dbm = (int) $wifi;
+        }
+        $version = $request->query->get("v");
+        if($version !== null && $version !== ''){
+            $device->version = substr($version, 0, 255);
+        }
+    }
 
-        $sonnette_hist = new SonnetteHist();
-        $sonnette_hist->sonnette = $sonnette;
-        $sonnette_hist->datetime = $now;
-        $em->persist($sonnette_hist);
-        $em->persist($sonnette);
+    private function ring($em, SonnetteSetter $setter){
+        $now = new DateTime();
+        $setter->last_ring = $now;
+
+        $hist = new SonnetteHist();
+        $hist->setter = $setter;
+        $hist->datetime = $now;
+        $em->persist($hist);
         $em->flush();
     }
 
+    //objet de la company courante, sinon 404
+    private function findOwned($em, $class, $id){
+        $item = $em->getRepository($class)->find($id);
+        if($item == null || $item->company->id != $this->company->id){
+            throw $this->createNotFoundException();
+        }
+        return $item;
+    }
+
     // listener : interroge le serveur chaque seconde, le serveur renvoie le compteur
-    // de passages ; s'il a augmente on sonne
-    //http://localhost:8000/sonnette/api_listener?company=dizy&sonnette=portail
+    // de passages de son setter ; s'il a augmente le listener sonne.
+    // Le listener est identifie par "device" (a defaut "sonnette") ; il est rattache
+    // au setter "sonnette" a son premier appel.
+    //http://localhost:8000/sonnette/api_listener?company=dizy&sonnette=portail&device=cuisine
     #[Route(path: '/sonnette/api_listener', name: 'sonnette_api_listener')]
     public function apiListener(Request $request)
     {
         $em = $this->getDoctrine()->getManager();
-        $sonnette = $this->getSonnetteApi($em, $request);
+        $company = $this->getCompanyApi($em, $request);
+        $sonnette_str = $request->query->get("sonnette");
+        $device = $request->query->get("device") ?: $sonnette_str;
 
-        $sonnette->last_update = new DateTime();
+        $listener = $em->getRepository(SonnetteListener::class)->getOrCreate($company, $device);
+        if($listener->id == null){
+            $listener->setter = $em->getRepository(SonnetteSetter::class)->getOrCreate($company, $sonnette_str);
+        }
+        $this->updateDevice($listener, $request);
         $em->flush();
 
-        $count = $em->getRepository(SonnetteHist::class)->countForSonnette($sonnette);
+        $count = 0;
+        if($listener->setter){
+            $count = $em->getRepository(SonnetteHist::class)->countForSetter($listener->setter);
+        }
+        $listener->last_count = $count;
+        $em->flush();
 
         return new Response("".$count);
     }
 
-    //declenche la sonnerie : incremente le compteur de passages, le listener sonne a son prochain appel
+    //setter : un passage, incremente le compteur ; ses listeners sonnent a leur prochain appel
     //http://localhost:8000/sonnette/api_ring?company=dizy&sonnette=portail
     #[Route(path: '/sonnette/api_ring', name: 'sonnette_api_ring')]
     public function apiRing(Request $request)
     {
         $em = $this->getDoctrine()->getManager();
-        $sonnette = $this->getSonnetteApi($em, $request);
-        $this->ring($em, $sonnette);
+        $company = $this->getCompanyApi($em, $request);
+
+        $setter = $em->getRepository(SonnetteSetter::class)->getOrCreate($company, $request->query->get("sonnette"));
+        $this->updateDevice($setter, $request);
+        $this->ring($em, $setter);
 
         return new Response("\$SON;OK");
+    }
+
+    #[Route(path: '/silo/sonnettes', name: 'silo_sonnettes')]
+    public function siloSonnettes(Request $request)
+    {
+        $em = $this->getDoctrine()->getManager();
+        $this->check_user($request);
+
+        $setters = $em->getRepository(SonnetteSetter::class)->getAllForCompany($this->company);
+        $listeners = $em->getRepository(SonnetteListener::class)->getAllForCompany($this->company);
+
+        return $this->render('Iot/sonnettes.html.twig', array(
+            'setters' => $setters,
+            'listeners' => $listeners,
+        ));
     }
 
     #[Route(path: '/silo/sonnette/{id}/ring', name: 'silo_sonnette_ring')]
@@ -81,62 +131,42 @@ class SonnetteController extends CommonController
         $this->check_user($request);
         $em = $this->getDoctrine()->getManager();
 
-        $sonnette = $em->getRepository(Sonnette::class)->find($id);
-        if ($sonnette) {
-            $this->ring($em, $sonnette);
-        }
+        $setter = $this->findOwned($em, SonnetteSetter::class, $id);
+        $this->ring($em, $setter);
 
         return $this->redirectToRoute('silo_sonnette', ['id' => $id]);
     }
 
-    #[Route(path: '/silo/sonnettes', name: 'silo_sonnettes')]
-    public function siloSonnettes(Request $request)
-    {
-        $em = $this->getDoctrine()->getManager();
-
-        $this->check_user($request);
-        $sonnettes = $em->getRepository(Sonnette::class)->getAllForCompany($this->company);
-
-        foreach($sonnettes as $sonnette){
-            $sonnette->calculate();
-        }
-
-        return $this->render('Iot/sonnettes.html.twig', array(
-            'sonnettes' => $sonnettes
-        ));
-    }
-
+    //page d'un setter ; id "0" pour en creer un
     #[Route(path: '/silo/sonnette/{id}', name: 'silo_sonnette')]
     public function siloSonnette($id, Request $request)
     {
         $em = $this->getDoctrine()->getManager();
-        $duree = $request->query->get('duree');
-
         $this->check_user($request);
-        $sonnette = $em->getRepository(Sonnette::class)->find($id);
 
-        if($sonnette == NULL){
-            $sonnette = new Sonnette();
-            $sonnette->company = $this->company;
+        if($id == "0"){
+            $setter = new SonnetteSetter();
+            $setter->company = $this->company;
         } else {
-            $sonnette->calculate();
+            $setter = $this->findOwned($em, SonnetteSetter::class, $id);
         }
 
-        $form = $this->createForm(SonnetteType::class, $sonnette);
+        $form = $this->createForm(SonnetteSetterType::class, $setter);
         $form->handleRequest($request);
-
-        if ($form->isSubmitted()) {
-            $em->persist($sonnette);
+        if ($form->isSubmitted() && $form->isValid()) {
+            $em->persist($setter);
             $em->flush();
             return $this->redirectToRoute('silo_sonnettes');
         }
 
-        $sonnette_hists = $em->getRepository(SonnetteHist::class)->getForSonnette($sonnette, $duree);
+        $listeners = $setter->id ? $em->getRepository(SonnetteListener::class)->getForSetter($setter) : [];
+        $hists = $setter->id ? $em->getRepository(SonnetteHist::class)->getForSetter($setter, $request->query->get('duree')) : [];
 
         return $this->render('Iot/sonnette.html.twig', array(
             'form' => $form->createView(),
-            'sonnette' => $sonnette,
-            'sonnette_hists' => $sonnette_hists
+            'setter' => $setter,
+            'listeners' => $listeners,
+            'sonnette_hists' => $hists,
         ));
     }
 
@@ -146,11 +176,42 @@ class SonnetteController extends CommonController
         $this->check_user($request);
         $em = $this->getDoctrine()->getManager();
 
-        $sonnette = $em->getRepository(Sonnette::class)->find($id);
-        if ($sonnette) {
-            $em->remove($sonnette);
+        $em->remove($this->findOwned($em, SonnetteSetter::class, $id));
+        $em->flush();
+
+        return $this->redirectToRoute('silo_sonnettes');
+    }
+
+    #[Route(path: '/silo/sonnette_listener/{id}', name: 'silo_sonnette_listener')]
+    public function siloSonnetteListener($id, Request $request)
+    {
+        $em = $this->getDoctrine()->getManager();
+        $this->check_user($request);
+
+        $listener = $this->findOwned($em, SonnetteListener::class, $id);
+        $setters = $em->getRepository(SonnetteSetter::class)->getAllForCompany($this->company);
+
+        $form = $this->createForm(SonnetteListenerType::class, $listener, ['setters' => $setters]);
+        $form->handleRequest($request);
+        if ($form->isSubmitted() && $form->isValid()) {
             $em->flush();
+            return $this->redirectToRoute('silo_sonnettes');
         }
+
+        return $this->render('Iot/sonnette_listener.html.twig', array(
+            'form' => $form->createView(),
+            'listener' => $listener,
+        ));
+    }
+
+    #[Route(path: '/silo/sonnette_listener/{id}/delete', name: 'silo_sonnette_listener_delete')]
+    public function siloSonnetteListenerDelete($id, Request $request)
+    {
+        $this->check_user($request);
+        $em = $this->getDoctrine()->getManager();
+
+        $em->remove($this->findOwned($em, SonnetteListener::class, $id));
+        $em->flush();
 
         return $this->redirectToRoute('silo_sonnettes');
     }

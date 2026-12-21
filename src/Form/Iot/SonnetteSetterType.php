@@ -2,12 +2,12 @@
 
 namespace App\Form\Iot;
 
-use App\Entity\Iot\Sonnette;
+use App\Entity\Iot\SonnetteSetter;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 
-class SonnetteType extends AbstractType
+class SonnetteSetterType extends AbstractType
 {
     public function buildForm(FormBuilderInterface $builder, array $options)
     {
@@ -21,7 +21,7 @@ class SonnetteType extends AbstractType
     public function configureOptions(OptionsResolver $resolver)
     {
         $resolver->setDefaults([
-            'data_class' => Sonnette::class,
+            'data_class' => SonnetteSetter::class,
         ]);
     }
 }

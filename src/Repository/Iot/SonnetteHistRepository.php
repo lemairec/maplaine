@@ -6,26 +6,16 @@ use DateTime;
 
 class SonnetteHistRepository extends \Doctrine\ORM\EntityRepository
 {
-    function getLastPending($sonnette){
-        return $this->createQueryBuilder('p')
-            ->where('p.sonnette = :sonnette')
-            ->andWhere('p.datetime_ring is NULL')
-            ->orderBy('p.datetime', 'DESC')
-            ->setParameter('sonnette', $sonnette)
-            ->setMaxResults(1)
-            ->getQuery()->getOneOrNullResult();
-    }
-
-    //nombre total de passages (demandes de sonnerie) pour cette sonnette
-    function countForSonnette($sonnette){
+    //nombre total de passages (demandes de sonnerie) pour ce setter
+    function countForSetter($setter){
         return (int) $this->createQueryBuilder('p')
             ->select('COUNT(p.id)')
-            ->where('p.sonnette = :sonnette')
-            ->setParameter('sonnette', $sonnette)
+            ->where('p.setter = :setter')
+            ->setParameter('setter', $setter)
             ->getQuery()->getSingleScalarResult();
     }
 
-    function getForSonnette($sonnette, $duree){
+    function getForSetter($setter, $duree){
         $date = new DateTime();
         if($duree == "all"){
             $date->modify('-24 month');
@@ -39,10 +29,10 @@ class SonnetteHistRepository extends \Doctrine\ORM\EntityRepository
             $date->modify('-1 month');
         }
         return $this->createQueryBuilder('p')
-            ->where('p.sonnette = :sonnette')
+            ->where('p.setter = :setter')
             ->andWhere('p.datetime > :my_date')
             ->orderBy('p.datetime', 'DESC')
-            ->setParameter('sonnette', $sonnette)
+            ->setParameter('setter', $setter)
             ->setParameter('my_date', $date)
             ->getQuery()->getResult();
     }

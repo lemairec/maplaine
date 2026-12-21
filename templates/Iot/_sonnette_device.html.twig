@@ -1,0 +1,14 @@
+{# une ligne de boitier (setter ou listener) : etat, connexion, wifi, version #}
+<div class="col-md-3">
+    <button type="button" class="btn btn-sm {{ d.isOnline ? 'btn-success' : 'btn-danger' }}"></button>
+    <a href="{{ url }}">{{ d.label ?: d.name }}</a>
+    {% if d.label %}<small class="text-muted">{{ d.name }}</small>{% endif %}
+</div>
+<div class="col-md-3">connexion : {{ d.last_update | showDatetime }}</div>
+<div class="col-md-2">
+    {% if d.last_dbm is not null %}
+        {% set q = d.last_dbm >= -67 ? 'success' : (d.last_dbm >= -80 ? 'warning' : 'danger') %}
+        <span class="badge badge-{{ q }}">{{ d.last_dbm }} dBm</span>
+    {% else %}-{% endif %}
+</div>
+<div class="col-md-2">v {{ d.version ?: '-' }}</div>
