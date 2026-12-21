@@ -177,7 +177,7 @@ class CarteController extends CommonController
     public function groupeDeleteAction(Request $request)
     {
         if ($r = $this->guard($request)) return $r;
-        $nom = trim($this->json_body($request)['nom'] ?? '');
+        $nom = self::normalizeFolder((string)($this->json_body($request)['nom'] ?? ''));
         $children = $nom === '' ? [] : $this->parcellesInFolder($nom);
         if (!$children) {
             return new JsonResponse(['msg' => 'Groupe introuvable'], 404);
@@ -341,7 +341,11 @@ class CarteController extends CommonController
         $folder = $this->folderName($data['parcelle_id'] ?? null);
         $newFolder = trim($data['new_parcelle_nom'] ?? '');
         // Dossier où ranger les polygones importés (nouveau ou existant)
-        $polygonFolder = $newFolder !== '' ? $newFolder : $folder;
+        $polygonFolder = $newFolder !== '' ? self::normalizeFolder($newFolder) : $folder;
+        // Un chemin « Cadastre/ZR » est un groupe : jamais un vrai dossier à créer
+        if (str_contains($polygonFolder ?? '', '/')) {
+            $newFolder = '';
+        }
         // Les balises et lignes ont besoin d'un vrai dossier ; un import de polygones seuls
         // n'en crée pas (simple groupe, pas de parcelle sans contour envoyée à l'autoguidage).
         $hasChildren = (bool)array_filter($items, fn($i) => in_array($i['type'] ?? null, ['Point', 'LineString'], true));
@@ -625,10 +629,13 @@ class CarteController extends CommonController
         return $p;
     }
 
-    /** Range une parcelle dans un dossier (data.folder) ; null ou vide = au premier niveau. */
+    /**
+     * Range une parcelle dans un dossier (data.folder) ; null ou vide = au premier niveau.
+     * Les dossiers s'imbriquent avec « / » : « Cadastre/ZR (02264) ».
+     */
     private function setParentFolder(GpsParcelle $p, $folder): void
     {
-        $folder = is_string($folder) ? trim($folder) : '';
+        $folder = is_string($folder) ? self::normalizeFolder($folder) : '';
         $data = is_array($p->data) ? $p->data : (array)json_decode(json_encode($p->data), true);
         if ($folder === '' || $folder === $p->name) {
             unset($data['folder']);
@@ -638,11 +645,19 @@ class CarteController extends CommonController
         $p->data = $data;
     }
 
-    /** Parcelles actives rangées dans le dossier $name. */
+    /** « Cadastre / ZR » -> « Cadastre/ZR » (segments nettoyés, vides retirés) */
+    private static function normalizeFolder(string $folder): string
+    {
+        return implode('/', array_filter(array_map('trim', explode('/', $folder)), fn($x) => $x !== ''));
+    }
+
+    /** Parcelles actives rangées dans le dossier $name ou l'un de ses sous-dossiers. */
     private function parcellesInFolder(string $name): array
     {
-        return array_values(array_filter($this->activeParcelles(),
-            fn($p) => is_array($p->data) && ($p->data['folder'] ?? null) === $name && $p->name !== $name));
+        return array_values(array_filter($this->activeParcelles(), function ($p) use ($name) {
+            $f = is_array($p->data) ? ($p->data['folder'] ?? null) : null;
+            return $f !== null && $p->name !== $name && ($f === $name || str_starts_with($f, $name . '/'));
+        }));
     }
 
     /** Désactive toutes les versions d'une parcelle et supprime ses balises et lignes. */
@@ -663,8 +678,9 @@ class CarteController extends CommonController
     private function renameFolder(string $old, string $new): void
     {
         $em = $this->getDoctrine()->getManager();
+        // Les sous-dossiers suivent : « old/ZR » devient « new/ZR »
         foreach ($this->parcellesInFolder($old) as $child) {
-            $this->setParentFolder($child, $new);
+            $this->setParentFolder($child, $new . substr($child->data['folder'], strlen($old)));
         }
         foreach ([Balise::class, LigneGuidage::class] as $class) {
             foreach ($em->getRepository($class)->findBy(['company' => $this->company, 'folder' => $old]) as $o) {
