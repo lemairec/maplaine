@@ -2,48 +2,43 @@
 
 {% block body %}
 
-    {% for setter in setters %}
     <div class="card mb-3">
-        <div class="card-header">
-            <div class="row" style="min-height: 1.5rem;">
-                {% include 'Iot/_sonnette_device.html.twig' with {'d': setter, 'url': url('silo_sonnette', {'id': setter.id})} %}
-                <div class="col-md-2">passage : {{ setter.last_ring | showDatetime }}</div>
-            </div>
-        </div>
+        <div class="card-header">Setters (détecteurs) ({{ setters | length }})</div>
         <div class="list-group list-group-flush">
-            {% for listener in listeners | filter(l => l.setter and l.setter.id == setter.id) %}
+            {% for setter in setters %}
             <div class="list-group-item">
                 <div class="row" style="min-height: 1.5rem;">
-                    {% include 'Iot/_sonnette_device.html.twig' with {'d': listener, 'url': url('silo_sonnette_listener', {'id': listener.id})} %}
-                    <div class="col-md-2">compteur : {{ listener.last_count ?? '-' }}</div>
+                    {% include 'Iot/_sonnette_device.html.twig' with {'d': setter, 'url': url('silo_sonnette', {'id': setter.id})} %}
+                    <div class="col-md-2">passage : {{ setter.last_ring | showDatetime }}</div>
                 </div>
             </div>
             {% else %}
-            <div class="list-group-item text-muted">Aucun listener.</div>
+            <div class="list-group-item text-muted">Aucun setter : ils apparaissent au premier appel d'un boîtier.</div>
             {% endfor %}
         </div>
     </div>
-    {% endfor %}
 
-    {% set orphans = listeners | filter(l => not l.setter) %}
-    {% if orphans | length %}
     <div class="card mb-3">
-        <div class="card-header">Listeners sans setter</div>
+        <div class="card-header">Listeners (carillons) ({{ listeners | length }})</div>
         <div class="list-group list-group-flush">
-            {% for listener in orphans %}
+            {% for listener in listeners %}
             <div class="list-group-item">
                 <div class="row" style="min-height: 1.5rem;">
                     {% include 'Iot/_sonnette_device.html.twig' with {'d': listener, 'url': url('silo_sonnette_listener', {'id': listener.id})} %}
-                    <div class="col-md-2">compteur : {{ listener.last_count ?? '-' }}</div>
+                    <div class="col-md-2">
+                        {% if listener.setter %}
+                            <a href="{{ url('silo_sonnette', {'id': listener.setter.id}) }}">{{ listener.setter }}</a>
+                        {% else %}
+                            <span class="text-muted">sans setter</span>
+                        {% endif %}
+                        <small class="text-muted">({{ listener.last_count ?? '-' }})</small>
+                    </div>
                 </div>
             </div>
+            {% else %}
+            <div class="list-group-item text-muted">Aucun listener : ils apparaissent au premier appel d'un boîtier.</div>
             {% endfor %}
         </div>
     </div>
-    {% endif %}
-
-    {% if not setters and not orphans %}
-        <div class="card"><div class="card-body text-muted">Aucune sonnette : elles apparaissent au premier appel d'un boîtier.</div></div>
-    {% endif %}
 
 {% endblock %}

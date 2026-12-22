@@ -1,5 +1,12 @@
 {% extends 'base_form.html.twig' %}
 
+{% block form_buttons %}
+    {% if setter.id %}
+    <a class="btn btn-outline-danger float-right" href="{{ url("silo_sonnette_delete", {'id': setter.id}) }}"
+       onclick="return confirm('Supprimer ce setter et son historique ? Ses listeners seront détachés.')">Supprimer</a>
+    {% endif %}
+{% endblock %}
+
 {% block body_form %}
 
     {% if setter.id %}
@@ -9,8 +16,6 @@
                 <span>Setter (détecteur)</span>
                 <span>
                     <a class="btn btn-primary btn-sm" href="{{ url("silo_sonnette_ring", {'id': setter.id}) }}">Sonner</a>
-                    <a class="btn btn-outline-danger btn-sm" href="{{ url("silo_sonnette_delete", {'id': setter.id}) }}"
-                       onclick="return confirm('Supprimer ce setter et son historique ? Ses listeners seront détachés.')">Supprimer</a>
                 </span>
             </div>
         </div>
