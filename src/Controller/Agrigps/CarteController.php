@@ -7,6 +7,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\ResponseHeaderBag;
+use Symfony\Component\HttpClient\HttpClient;
 
 use App\Controller\CommonController;
 use App\Entity\Agrigps\Balise;
@@ -106,6 +107,54 @@ class CarteController extends CommonController
             'balises' => $balises,
             'lignes' => $lignes,
         ]);
+    }
+
+    // ── Véhicules (caster RTK) ───────────────────────────────────────────────
+    // Proxy vers l'API v1 du caster : la clé de l'exploitation reste côté serveur.
+
+    #[Route(path: '/carte/api/vehicules', name: 'carte_api_vehicules', methods: ['GET'])]
+    public function vehiculesAction(Request $request)
+    {
+        $this->check_user($request);
+        return $this->rtkGet('/api/v1/vehicles');
+    }
+
+    #[Route(path: '/carte/api/vehicules/{vehicule}/trajet', name: 'carte_api_vehicule_trajet', methods: ['GET'])]
+    public function vehiculeTrajetAction($vehicule, Request $request)
+    {
+        $this->check_user($request);
+        $date = (string) $request->query->get('date', '');
+        if ($date !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            return new JsonResponse(['msg' => 'Date invalide (AAAA-MM-JJ)'], 400);
+        }
+        return $this->rtkGet('/api/v1/vehicles/' . rawurlencode($vehicule) . '/tracks', $date !== '' ? ['date' => $date] : []);
+    }
+
+    private function rtkGet(string $path, array $query = []): JsonResponse
+    {
+        $key = $this->company->rtkApiKey ?? '';
+        if (trim($key) === '') {
+            return new JsonResponse(['msg' => 'Clé API RTK non configurée pour cette exploitation', 'no_key' => true], 404);
+        }
+        $base = rtrim($_ENV['RTK_API_URL'] ?? getenv('RTK_API_URL') ?: 'http://rtk.maplaine.fr', '/');
+        try {
+            $response = HttpClient::create()->request('GET', $base . $path, [
+                'headers' => ['Authorization' => 'Bearer ' . trim($key)],
+                'query' => $query,
+                'timeout' => 15,
+            ]);
+            $status = $response->getStatusCode();
+            $data = $response->toArray(false);
+        } catch (\Throwable $e) {
+            return new JsonResponse(['msg' => 'Caster RTK injoignable'], 502);
+        }
+        if ($status === 401) {
+            return new JsonResponse(['msg' => 'Clé API RTK refusée'], 502);
+        }
+        if ($status >= 400) {
+            return new JsonResponse(['msg' => $data['error'] ?? ('Erreur caster RTK ' . $status)], $status === 404 ? 404 : 502);
+        }
+        return new JsonResponse($data);
     }
 
     // ── Dossiers / parcelles ─────────────────────────────────────────────────

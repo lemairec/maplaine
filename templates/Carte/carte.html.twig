@@ -71,6 +71,10 @@
 #map.show-names.names-far .parcel-label small { display: none; }
 #map.show-names.names-hidden .parcel-label,
 #map.drawing .parcel-label { display: none; }
+.vehicule-row { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; padding: 2px 0; }
+.vehicule-row .swatch { width: 14px; height: 4px; border-radius: 2px; flex: none; }
+.vehicule-row .info { color: #6c757d; font-size: 0.72rem; }
+.vehicule-icon { font-size: 22px; line-height: 1; text-shadow: 0 0 3px #fff; }
 @media (max-width: 768px) {
     .carte-layout { flex-direction: column; height: auto; }
     .carte-sidebar { width: 100%; max-height: 40vh; }
@@ -142,6 +146,19 @@
                 <div id="data-tree"><small class="text-muted">Chargement…</small></div>
             </div>
         </div>
+        <!-- Trajets des véhicules (caster RTK) -->
+        <div class="card shadow-sm mt-2">
+            <div class="card-header p-2 d-flex justify-content-between align-items-center">
+                <span class="section-title">🚜 Véhicules</span>
+                <div class="d-flex gap-1">
+                    <input type="date" id="vehicules-date" class="form-control form-control-sm" style="width:140px;" title="Jour du trajet">
+                    <button class="btn btn-outline-secondary btn-sm" onclick="reloadVehicules()" title="Actualiser">↻</button>
+                </div>
+            </div>
+            <div class="card-body p-2">
+                <div id="vehicules-list"><small class="text-muted">Chargement…</small></div>
+            </div>
+        </div>
     </div>
 
     <!-- Carte -->
@@ -172,6 +189,8 @@ var CARTE_URL = {
     balises:   {{ path('carte_api_balise_new')|json_encode|raw }},
     lignes:    {{ path('carte_api_ligne_new')|json_encode|raw }},
     groupes:   {{ path('carte_api_groupe_delete')|json_encode|raw }},
+    vehicules: {{ path('carte_api_vehicules')|json_encode|raw }},
+    trajet:    function(id, date) { return {{ path('carte_api_vehicule_trajet', {vehicule: '__ID__'})|json_encode|raw }}.replace('__ID__', encodeURIComponent(id)) + '?date=' + date; },
     isoxml:    function(id) { return {{ path('carte_parcelle_isoxml', {id: '__ID__'})|json_encode|raw }}.replace('__ID__', id); },
     parcelleCsv: function(id) { return {{ path('carte_parcelle_csv', {id: '__ID__'})|json_encode|raw }}.replace('__ID__', id); },
     ligneCsv:  function(id) { return {{ path('carte_ligne_csv', {id: '__ID__'})|json_encode|raw }}.replace('__ID__', id); }
@@ -1290,6 +1309,158 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function flyTo(lat, lng) { map.flyTo([lat, lng], 17); }
 
+    // ── Trajets des véhicules (caster RTK, via le proxy /carte/api/vehicules) ──
+    var VEHICULE_COLORS = ['#e6194b', '#3cb44b', '#4363d8', '#f58231', '#911eb4', '#42d4f4', '#f032e6', '#9a6324'];
+    map.createPane('vehiculesPane').style.zIndex = 450;
+    var vehicules = [];
+    var vehiculeLayers = {};   // id -> L.featureGroup (trajet + positions)
+    var vehiculeInfos = {};    // id -> texte résumé du trajet
+    var vehiculesChecked = JSON.parse(localStorage.getItem('carte.vehicules') || '[]');
+    var dateInput = document.getElementById('vehicules-date');
+    dateInput.value = localDateString(new Date());
+    dateInput.onchange = function() { reloadVehicules(); };
+
+    function localDateString(d) {
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function parseDt(dt) {
+        // Dates ISO du caster (UTC) ; sans fuseau explicite, on les considère en UTC
+        return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(dt) ? dt : dt + 'Z');
+    }
+    function formatTime(dt) {
+        return parseDt(dt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    }
+    function formatDateTime(dt) {
+        return parseDt(dt).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+    function vehiculeColor(id) {
+        var i = vehicules.findIndex(function(v) { return v.id === id; });
+        return VEHICULE_COLORS[(i < 0 ? 0 : i) % VEHICULE_COLORS.length];
+    }
+    function saveVehiculesChecked() {
+        localStorage.setItem('carte.vehicules', JSON.stringify(vehiculesChecked));
+    }
+    function removeVehiculeLayer(id) {
+        if (vehiculeLayers[id]) { map.removeLayer(vehiculeLayers[id]); delete vehiculeLayers[id]; }
+        delete vehiculeInfos[id];
+    }
+
+    function loadVehicules() {
+        var list = document.getElementById('vehicules-list');
+        return api('GET', CARTE_URL.vehicules).then(function(d) {
+            vehicules = (d.vehicles || []).slice().sort(function(a, b) { return a.id.localeCompare(b.id); });
+            renderVehicules();
+            return Promise.all(vehicules.filter(function(v) { return vehiculesChecked.indexOf(v.id) >= 0; })
+                .map(function(v) { return loadTrajet(v.id, false); }));
+        }).catch(function(e) {
+            list.innerHTML = '<small class="text-muted">' + esc(e.message) + '</small>';
+        });
+    }
+
+    function reloadVehicules() {
+        Object.keys(vehiculeLayers).forEach(removeVehiculeLayer);
+        loadVehicules();
+    }
+
+    function loadTrajet(id, fit) {
+        var date = dateInput.value || localDateString(new Date());
+        vehiculeInfos[id] = 'Chargement…';
+        renderVehicules();
+        return api('GET', CARTE_URL.trajet(id, date)).then(function(d) {
+            if (vehiculesChecked.indexOf(id) < 0 || (dateInput.value || date) !== date) return;   // décoché ou date changée entre-temps
+            removeVehiculeLayer(id);
+            var color = vehiculeColor(id);
+            var group = L.featureGroup();
+            var pts = (d.points || []).filter(function(p) { return p.lat != null && p.lon != null; });
+            if (pts.length) {
+                var latlngs = pts.map(function(p) { return [p.lat, p.lon]; });
+                L.polyline(latlngs, { pane: 'vehiculesPane', color: color, weight: 3, opacity: 0.85 })
+                    .bindPopup('<b>' + esc(id) + '</b><br>' + formatTime(pts[0].dt) + ' → ' + formatTime(pts[pts.length - 1].dt) +
+                        '<br>' + formatDistance(pathLength(latlngs.map(function(c) { return L.latLng(c); }))))
+                    .addTo(group);
+                L.circleMarker(latlngs[0], { pane: 'vehiculesPane', radius: 5, color: color, fillColor: '#fff', fillOpacity: 1, weight: 2 })
+                    .bindTooltip(esc(id) + ' · départ ' + formatTime(pts[0].dt))
+                    .addTo(group);
+                var last = pts[pts.length - 1];
+                vehiculeMarker(id, last.lat, last.lon, color, 'Dernier point : ' + formatTime(last.dt) +
+                    (last.speed != null ? '<br>' + Number(last.speed).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' km/h' : '')).addTo(group);
+                vehiculeInfos[id] = formatTime(pts[0].dt) + ' → ' + formatTime(last.dt) + ' · ' +
+                    formatDistance(pathLength(latlngs.map(function(c) { return L.latLng(c); })));
+            } else {
+                vehiculeInfos[id] = 'Aucun trajet ce jour';
+            }
+            vehiculeLayers[id] = group.addTo(map);
+            if (fit && pts.length) map.fitBounds(group.getBounds(), { padding: [30, 30], maxZoom: 18 });
+            renderVehicules();
+        }).catch(function(e) {
+            vehiculeInfos[id] = e.message;
+            renderVehicules();
+        });
+    }
+
+    function vehiculeMarker(id, lat, lon, color, html) {
+        return L.marker([lat, lon], {
+            pane: 'vehiculesPane',
+            icon: L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12],
+                html: '<div class="vehicule-icon" style="filter: drop-shadow(0 0 2px ' + color + ');">🚜</div>' })
+        }).bindPopup('<b>' + esc(id) + '</b><br>' + html);
+    }
+
+    function toggleVehicule(id, visible) {
+        vehiculesChecked = vehiculesChecked.filter(function(x) { return x !== id; });
+        if (visible) {
+            vehiculesChecked.push(id);
+            loadTrajet(id, true);
+        } else {
+            removeVehiculeLayer(id);
+            renderVehicules();
+        }
+        saveVehiculesChecked();
+    }
+
+    function flyToVehicule(id) {
+        if (vehiculeLayers[id] && vehiculeLayers[id].getLayers().length) {
+            map.fitBounds(vehiculeLayers[id].getBounds(), { padding: [30, 30], maxZoom: 18 });
+            return;
+        }
+        var v = vehicules.find(function(x) { return x.id === id; });
+        if (v && v.last_position) map.flyTo([v.last_position.lat, v.last_position.lon], 17);
+    }
+
+    function renderVehicules() {
+        var list = document.getElementById('vehicules-list');
+        list.innerHTML = '';
+        if (!vehicules.length) {
+            list.innerHTML = '<small class="text-muted">Aucun véhicule</small>';
+            return;
+        }
+        vehicules.forEach(function(v) {
+            var checked = vehiculesChecked.indexOf(v.id) >= 0;
+            var row = document.createElement('div');
+            row.className = 'vehicule-row';
+            var cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = checked;
+            cb.onchange = function() { toggleVehicule(v.id, cb.checked); };
+            var swatch = document.createElement('span');
+            swatch.className = 'swatch';
+            swatch.style.background = vehiculeColor(v.id);
+            var text = document.createElement('div');
+            text.style.flex = '1';
+            text.style.minWidth = '0';
+            var info = checked ? (vehiculeInfos[v.id] || '')
+                : (v.last_position && v.last_position.dt ? 'Vu le ' + formatDateTime(v.last_position.dt) : '');
+            text.innerHTML = '<a href="#" title="Centrer sur le véhicule">' + esc(v.id) + '</a>' +
+                (v.enabled === false ? ' <span class="badge badge-secondary">désactivé</span>' : '') +
+                (info ? '<div class="info">' + esc(info) + '</div>' : '');
+            text.querySelector('a').onclick = function(e) { e.preventDefault(); flyToVehicule(v.id); };
+            row.appendChild(cb);
+            row.appendChild(swatch);
+            row.appendChild(text);
+            list.appendChild(row);
+        });
+    }
+
     // Fonctions appelées depuis les attributs onclick du HTML
     Object.assign(window, {
         toggleAllVisible: toggleAllVisible, toggleAllFolders: toggleAllFolders,
@@ -1297,10 +1468,12 @@ document.addEventListener('DOMContentLoaded', function() {
         startDrawingParcelle: startDrawingParcelle, redessinParcelle: redessinParcelle,
         saveParcelle: saveParcelle, cancelParcelle: cancelParcelle,
         confirmBalise: confirmBalise, cancelBalise: cancelBalise,
-        confirmLigne: confirmLigne, cancelLigne: cancelLigne
+        confirmLigne: confirmLigne, cancelLigne: cancelLigne,
+        reloadVehicules: reloadVehicules
     });
 
     loadAll();
+    loadVehicules();
 });
 </script>
 {% endblock %}

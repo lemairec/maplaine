@@ -67,6 +67,12 @@ class Company
     #[ORM\Column(name: 'meto_city', type: 'string', length: 255, nullable: true)]
     public $meteoCity;
 
+    /**
+     * Clé API du caster RTK (rtk.maplaine.fr, menu « Clés API ») pour afficher les trajets des véhicules sur la carte
+     */
+    #[ORM\Column(name: 'rtk_api_key', type: 'string', length: 255, nullable: true)]
+    public $rtkApiKey;
+
     #[ORM\JoinTable(name: '_fos_user_user_company')]
     #[ORM\JoinColumn(name: 'user_id', referencedColumnName: 'id')]
     #[ORM\InverseJoinColumn(name: 'company_id', referencedColumnName: 'id')]
