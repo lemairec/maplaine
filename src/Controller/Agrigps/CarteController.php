@@ -146,7 +146,7 @@ class CarteController extends CommonController
             $status = $response->getStatusCode();
             $data = $response->toArray(false);
         } catch (\Throwable $e) {
-            return new JsonResponse(['msg' => 'Caster RTK injoignable'], 502);
+            return new JsonResponse(['msg' => 'Caster RTK injoignable (' . $base . ') : ' . $e->getMessage()], 502);
         }
         if ($status === 401) {
             return new JsonResponse(['msg' => 'Clé API RTK refusée'], 502);
