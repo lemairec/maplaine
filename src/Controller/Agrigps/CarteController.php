@@ -7,7 +7,6 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\ResponseHeaderBag;
-use Symfony\Component\HttpClient\HttpClient;
 
 use App\Controller\CommonController;
 use App\Entity\Agrigps\Balise;
@@ -137,16 +136,24 @@ class CarteController extends CommonController
             return new JsonResponse(['msg' => 'Clé API RTK non configurée pour cette exploitation', 'no_key' => true], 404);
         }
         $base = rtrim($_ENV['RTK_API_URL'] ?? getenv('RTK_API_URL') ?: 'http://rtk.maplaine.fr', '/');
-        try {
-            $response = HttpClient::create()->request('GET', $base . $path, [
-                'headers' => ['Authorization' => 'Bearer ' . trim($key)],
-                'query' => $query,
-                'timeout' => 15,
-            ]);
-            $status = $response->getStatusCode();
-            $data = $response->toArray(false);
-        } catch (\Throwable $e) {
-            return new JsonResponse(['msg' => 'Caster RTK injoignable (' . $base . ') : ' . $e->getMessage()], 502);
+        $url = $base . $path . ($query ? '?' . http_build_query($query) : '');
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . trim($key), 'Accept: application/json'],
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 15,
+        ]);
+        $body = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $error = curl_error($ch);
+        curl_close($ch);
+        if ($body === false) {
+            return new JsonResponse(['msg' => 'Caster RTK injoignable (' . $base . ') : ' . $error], 502);
+        }
+        $data = json_decode($body, true);
+        if (!is_array($data)) {
+            return new JsonResponse(['msg' => 'Réponse invalide du caster RTK (HTTP ' . $status . ')'], 502);
         }
         if ($status === 401) {
             return new JsonResponse(['msg' => 'Clé API RTK refusée'], 502);
