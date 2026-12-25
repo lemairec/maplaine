@@ -110,6 +110,22 @@ class SonnetteController extends CommonController
         return new Response("\$SON;OK");
     }
 
+    //setter : signale sa presence (date, wifi, version) sans sonner ; a appeler
+    //au moins toutes les 2 minutes pour rester affiche en ligne
+    //http://localhost:8000/sonnette/api_is_alive?company=dizy&sonnette=portail&wifi=-60&v=1.0
+    #[Route(path: '/sonnette/api_is_alive', name: 'sonnette_api_is_alive')]
+    public function apiIsAlive(Request $request)
+    {
+        $em = $this->getDoctrine()->getManager();
+        $company = $this->getCompanyApi($em, $request);
+
+        $setter = $em->getRepository(SonnetteSetter::class)->getOrCreate($company, $request->query->get("sonnette"));
+        $this->updateDevice($setter, $request);
+        $em->flush();
+
+        return new Response("\$SON;OK");
+    }
+
     #[Route(path: '/silo/sonnettes', name: 'silo_sonnettes')]
     public function siloSonnettes(Request $request)
     {
