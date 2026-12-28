@@ -1,0 +1,17 @@
+{# demarrages et reconnexions d'un boitier (setter ou listener) #}
+<div class="card mt-3">
+    <div class="card-header">Démarrages et reconnexions ({{ events | length }})</div>
+    <div class="list-group list-group-flush">
+        {% for event in events %}
+        <div class="list-group-item">
+            <div class="row">
+                <div class="col-md-3">{{ event.datetime | showDatetime }}</div>
+                <div class="col-md-5">{{ event.label }}</div>
+                <div class="col-md-4">hors ligne : {{ event.offlineStr }}</div>
+            </div>
+        </div>
+        {% else %}
+        <div class="list-group-item text-muted">Aucun événement.</div>
+        {% endfor %}
+    </div>
+</div>

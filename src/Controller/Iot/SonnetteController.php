@@ -9,6 +9,7 @@ use Symfony\Component\HttpFoundation\Response;
 use DateTime;
 
 use App\Entity\Company;
+use App\Entity\Iot\SonnetteEvent;
 use App\Entity\Iot\SonnetteHist;
 use App\Entity\Iot\SonnetteListener;
 use App\Entity\Iot\SonnetteSetter;
@@ -43,6 +44,33 @@ class SonnetteController extends CommonController
         if($version !== null && $version !== ''){
             $device->version = substr($version, 0, 255);
         }
+    }
+
+    //enregistre le demarrage ou la reconnexion signale par le boitier, s'il y en a un ;
+    //a appeler avant updateDevice, qui ecrase la date de derniere connexion
+    //  &event=boot&reason=poweron&uptime=12   ou   &event=reconnect&offline=85
+    private function saveEvent($em, $device, Request $request){
+        $type = $request->query->get("event");
+        if($type !== "boot" && $type !== "reconnect"){
+            return;
+        }
+        $event = new SonnetteEvent();
+        if($device instanceof SonnetteSetter){
+            $event->setter = $device;
+        } else {
+            $event->listener = $device;
+        }
+        $event->datetime = new DateTime();
+        $event->type = $type;
+        if($type === "boot"){
+            $event->reason = substr((string) $request->query->get("reason"), 0, 20) ?: null;
+            if($device->last_update){
+                $event->offline = max(0, time() - $device->last_update->getTimestamp());
+            }
+        } else {
+            $event->offline = max(0, (int) $request->query->get("offline"));
+        }
+        $em->persist($event);
     }
 
     private function ring($em, SonnetteSetter $setter){
@@ -82,6 +110,7 @@ class SonnetteController extends CommonController
         if($listener->id == null){
             $listener->setter = $em->getRepository(SonnetteSetter::class)->getOrCreate($company, $sonnette_str);
         }
+        $this->saveEvent($em, $listener, $request);
         $this->updateDevice($listener, $request);
         $em->flush();
 
@@ -120,6 +149,7 @@ class SonnetteController extends CommonController
         $company = $this->getCompanyApi($em, $request);
 
         $setter = $em->getRepository(SonnetteSetter::class)->getOrCreate($company, $request->query->get("sonnette"));
+        $this->saveEvent($em, $setter, $request);
         $this->updateDevice($setter, $request);
         $em->flush();
 
@@ -183,6 +213,7 @@ class SonnetteController extends CommonController
             'setter' => $setter,
             'listeners' => $listeners,
             'sonnette_hists' => $hists,
+            'events' => $setter->id ? $em->getRepository(SonnetteEvent::class)->getForSetter($setter) : [],
         ));
     }
 
@@ -217,6 +248,7 @@ class SonnetteController extends CommonController
         return $this->render('Iot/sonnette_listener.html.twig', array(
             'form' => $form->createView(),
             'listener' => $listener,
+            'events' => $em->getRepository(SonnetteEvent::class)->getForListener($listener),
         ));
     }
 
