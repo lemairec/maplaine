@@ -58,7 +58,17 @@
         </div>
         <div class="list-group list-group-flush">
             {% for sonnette_hist in sonnette_hists %}
-            <div class="list-group-item">{{ sonnette_hist.datetime | showDatetime }}</div>
+            <div class="list-group-item">
+                <div class="row">
+                    <div class="col-md-3">{{ sonnette_hist.datetime | showDatetime2 }}</div>
+                    <div class="col-md-9">
+                        {% if sonnette_hist.duration is not null %}
+                        signal coupé : {{ (sonnette_hist.duration / 1000) | number_format(2, ',', ' ') }} s
+                        <small class="text-muted">({{ sonnette_hist.cuts }} coupure{{ sonnette_hist.cuts > 1 ? 's' }})</small>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
             {% endfor %}
         </div>
     </div>

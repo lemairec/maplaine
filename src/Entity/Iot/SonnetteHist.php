@@ -21,4 +21,12 @@ class SonnetteHist
 
     #[ORM\Column(type: 'datetime')]
     public $datetime;
+
+    //temps total pendant lequel le signal a ete coupe (ms), recu a la fin du passage
+    #[ORM\Column(type: 'integer', nullable: true)]
+    public $duration;
+
+    //nombre de coupures du signal pendant le passage
+    #[ORM\Column(type: 'integer', nullable: true)]
+    public $cuts;
 }

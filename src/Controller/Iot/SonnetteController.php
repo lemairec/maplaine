@@ -82,6 +82,7 @@ class SonnetteController extends CommonController
         $hist->datetime = $now;
         $em->persist($hist);
         $em->flush();
+        return $hist;
     }
 
     //objet de la company courante, sinon 404
@@ -134,7 +135,29 @@ class SonnetteController extends CommonController
 
         $setter = $em->getRepository(SonnetteSetter::class)->getOrCreate($company, $request->query->get("sonnette"));
         $this->updateDevice($setter, $request);
-        $this->ring($em, $setter);
+        $hist = $this->ring($em, $setter);
+
+        return new Response("\$SON;OK;".$hist->id);
+    }
+
+    //setter : fin du passage "id" (renvoye par api_ring), avec le temps pendant lequel
+    //le signal a ete coupe (ms) et le nombre de coupures
+    //http://localhost:8000/sonnette/api_ring_end?company=dizy&sonnette=portail&id=12&duration=850&cuts=1
+    #[Route(path: '/sonnette/api_ring_end', name: 'sonnette_api_ring_end')]
+    public function apiRingEnd(Request $request)
+    {
+        $em = $this->getDoctrine()->getManager();
+        $company = $this->getCompanyApi($em, $request);
+
+        $setter = $em->getRepository(SonnetteSetter::class)->getOrCreate($company, $request->query->get("sonnette"));
+        $this->updateDevice($setter, $request);
+
+        $hist = $em->getRepository(SonnetteHist::class)->find((int) $request->query->get("id"));
+        if($hist && $hist->setter === $setter){
+            $hist->duration = max(0, (int) $request->query->get("duration"));
+            $hist->cuts = max(0, (int) $request->query->get("cuts"));
+        }
+        $em->flush();
 
         return new Response("\$SON;OK");
     }
