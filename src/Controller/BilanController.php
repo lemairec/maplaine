@@ -534,6 +534,78 @@ class BilanController extends CommonController
         ));
     }
 
+    #[Route(path: '/bilan_cultures_rendements', name: 'bilan_cultures_rendements')]
+    public function bilanCulturesRendementsAction(Request $request)
+    {
+        $em = $this->getDoctrine()->getManager();
+        $campagne = $this->getCurrentCampagne($request);
+
+        // cultures et surfaces de la campagne, comme sur la page parcelles
+        $cultures = [];
+        $total = 0;
+        foreach($em->getRepository(Parcelle::class)->getAllForCampagneWithoutActive($campagne) as $p){
+            if(!$p->culture){
+                continue;
+            }
+            $name = $p->getCultureName();
+            if(!array_key_exists($name, $cultures)){
+                $cultures[$name] = ['name' => $name, 'color' => $p->getCultureColor(), 'surface' => 0, 'rendements' => []];
+            }
+            $cultures[$name]['surface'] += $p->surface;
+            $total += $p->surface;
+        }
+
+        // les 5 dernières campagnes récoltées, jusqu'à la campagne sélectionnée
+        $campagnes_rdt = [];
+        $found = false;
+        foreach($em->getRepository(Campagne::class)->getAllForCompany($campagne->company) as $c){
+            $found = $found || $c->id == $campagne->id;
+            if(!$found){
+                continue;
+            }
+            $recoltes = [];
+            foreach($this->getParcellesForFiches($c) as $p){
+                $name = $p->getCultureName();
+                if(!array_key_exists($name, $recoltes)){
+                    $recoltes[$name] = ['poid' => 0, 'surface' => 0];
+                }
+                $recoltes[$name]['poid'] += $p->poid_norme;
+                $recoltes[$name]['surface'] += $p->surface;
+            }
+            if(array_sum(array_column($recoltes, 'poid')) == 0){
+                continue;
+            }
+            $campagnes_rdt[] = $c;
+            foreach($recoltes as $name => $recolte){
+                if(array_key_exists($name, $cultures) && $recolte['poid'] != 0 && $recolte['surface'] != 0){
+                    $cultures[$name]['rendements'][$c->name] = $recolte['poid']/$recolte['surface'];
+                }
+            }
+            if(count($campagnes_rdt) == 5){
+                break;
+            }
+        }
+
+        foreach($cultures as $name => $culture){
+            $rendements = $culture['rendements'];
+            $nb = count($rendements);
+            $cultures[$name]['nb'] = $nb;
+            $cultures[$name]['min'] = $nb ? min($rendements) : 0;
+            $cultures[$name]['max'] = $nb ? max($rendements) : 0;
+            $cultures[$name]['moy'] = $nb ? array_sum($rendements)/$nb : 0;
+            // moyenne olympique : sans la meilleure ni la moins bonne année (3 années minimum)
+            $cultures[$name]['moy_olympique'] = $nb >= 3 ? (array_sum($rendements) - min($rendements) - max($rendements))/($nb - 2) : 0;
+        }
+
+        return $this->render('Bilan/bilan_cultures_rendements.html.twig', array(
+            'campagnes' => $this->campagnes,
+            'campagne_id' => $campagne->id,
+            'campagnes_rdt' => $campagnes_rdt,
+            'cultures' => $cultures,
+            'total' => $total,
+        ));
+    }
+
     #[Route(path: '/bilan_comptes', name: 'bilan_comptes')]
     public function comptesAction(Request $request)
     {
