@@ -163,7 +163,8 @@ class SonnetteController extends CommonController
     }
 
     //setter : signale sa presence (date, wifi, version) sans sonner ; a appeler
-    //au moins toutes les 2 minutes pour rester affiche en ligne
+    //au moins toutes les 2 minutes pour rester affiche en ligne.
+    //Reponse "$SON;OK;<filtre>" : duree mini de coupure pour sonner (ms), 0 = sans filtre
     //http://localhost:8000/sonnette/api_is_alive?company=dizy&sonnette=portail&wifi=-60&v=1.0
     #[Route(path: '/sonnette/api_is_alive', name: 'sonnette_api_is_alive')]
     public function apiIsAlive(Request $request)
@@ -176,7 +177,7 @@ class SonnetteController extends CommonController
         $this->updateDevice($setter, $request);
         $em->flush();
 
-        return new Response("\$SON;OK");
+        return new Response("\$SON;OK;".$setter->getActiveFilterMs());
     }
 
     #[Route(path: '/silo/sonnettes', name: 'silo_sonnettes')]
@@ -229,13 +230,17 @@ class SonnetteController extends CommonController
         }
 
         $listeners = $setter->id ? $em->getRepository(SonnetteListener::class)->getForSetter($setter) : [];
-        $hists = $setter->id ? $em->getRepository(SonnetteHist::class)->getForSetter($setter, $request->query->get('duree')) : [];
+        $duree = $request->query->get('duree');
+        $min_ms = $request->query->get('filtre') ? (int) $setter->filter_ms : 0;
+        $hists = $setter->id ? $em->getRepository(SonnetteHist::class)->getForSetter($setter, $duree, $min_ms) : [];
 
         return $this->render('Iot/sonnette.html.twig', array(
             'form' => $form->createView(),
             'setter' => $setter,
             'listeners' => $listeners,
             'sonnette_hists' => $hists,
+            'duree' => $duree,
+            'min_ms' => $min_ms,
             'events' => $setter->id ? $em->getRepository(SonnetteEvent::class)->getForSetter($setter) : [],
         ));
     }

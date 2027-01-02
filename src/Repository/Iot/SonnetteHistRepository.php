@@ -15,7 +15,9 @@ class SonnetteHistRepository extends \Doctrine\ORM\EntityRepository
             ->getQuery()->getSingleScalarResult();
     }
 
-    function getForSetter($setter, $duree){
+    //$min_ms : masque les passages dont le signal a ete coupe moins de $min_ms ;
+    //ceux sans duree connue (bouton "Sonner", fin non recue) restent affiches
+    function getForSetter($setter, $duree, $min_ms = 0){
         $date = new DateTime();
         if($duree == "all"){
             $date->modify('-24 month');
@@ -28,12 +30,16 @@ class SonnetteHistRepository extends \Doctrine\ORM\EntityRepository
         } else {
             $date->modify('-1 month');
         }
-        return $this->createQueryBuilder('p')
+        $qb = $this->createQueryBuilder('p')
             ->where('p.setter = :setter')
             ->andWhere('p.datetime > :my_date')
             ->orderBy('p.datetime', 'DESC')
             ->setParameter('setter', $setter)
-            ->setParameter('my_date', $date)
-            ->getQuery()->getResult();
+            ->setParameter('my_date', $date);
+        if($min_ms > 0){
+            $qb->andWhere('p.duration IS NULL OR p.duration >= :min_ms')
+                ->setParameter('min_ms', $min_ms);
+        }
+        return $qb->getQuery()->getResult();
     }
 }

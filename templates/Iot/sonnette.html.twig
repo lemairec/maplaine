@@ -50,8 +50,11 @@
             <div class="d-flex w-100 justify-content-between">
                 <span>Déclenchements ({{ sonnette_hists | length }})</span>
                 <span>
+                    <a class="btn btn-sm {{ min_ms ? 'btn-primary' : 'btn-outline-primary' }}"
+                       title="Masquer les coupures de moins de {{ setter.filter_ms }} ms"
+                       href="?{{ {'duree': duree ?: '1m', 'filtre': min_ms ? 0 : 1} | url_encode }}">≥ {{ setter.filter_ms }} ms</a>
                     {% for d in ['all', '6m', '1m', '1w', '1d'] %}
-                        <a class="ml-2" href="?duree={{ d }}">{{ d }}</a>
+                        <a class="ml-2" href="?{{ {'duree': d, 'filtre': min_ms ? 1 : 0} | url_encode }}">{{ d }}</a>
                     {% endfor %}
                 </span>
             </div>

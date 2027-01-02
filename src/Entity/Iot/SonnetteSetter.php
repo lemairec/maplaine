@@ -3,6 +3,7 @@
 namespace App\Entity\Iot;
 
 use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Validator\Constraints as Assert;
 
 // detecteur devant la porte : appelle le serveur a chaque passage (api_ring).
 // Un setter peut avoir plusieurs listeners (carillons).
@@ -45,6 +46,21 @@ class SonnetteSetter
     //dernier passage (boitier ou bouton "Sonner")
     #[ORM\Column(type: 'datetime', nullable: true)]
     public $last_ring;
+
+    //filtre des passages courts, applique par le boitier : il ne sonne que si le signal
+    //est coupe au moins filter_ms (cumul sur le passage)
+    #[ORM\Column(type: 'boolean', options: ['default' => false])]
+    public $filter_on = false;
+
+    #[ORM\Column(type: 'integer', options: ['default' => 500])]
+    #[Assert\NotBlank]
+    #[Assert\Range(min: 100, max: 10000)]
+    public $filter_ms = 500;
+
+    //duree mini envoyee au boitier (ms), 0 si le filtre est desactive
+    public function getActiveFilterMs(){
+        return $this->filter_on ? (int) $this->filter_ms : 0;
+    }
 
     public function isOnline($seconds = 120){
         return $this->last_update && $this->last_update->getTimestamp() > time() - $seconds;
