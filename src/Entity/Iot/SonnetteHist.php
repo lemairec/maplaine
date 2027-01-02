@@ -29,4 +29,14 @@ class SonnetteHist
     //nombre de coupures du signal pendant le passage
     #[ORM\Column(type: 'integer', nullable: true)]
     public $cuts;
+
+    //filtre en vigueur au moment du passage (ms), 0 = sans filtre ; fige ici pour que
+    //changer le reglage ne modifie pas le compteur, ce qui ferait sonner les listeners
+    #[ORM\Column(type: 'integer', options: ['default' => 0])]
+    public $filter_ms = 0;
+
+    //passage trop court, qui n'a pas fait sonner
+    public function isFiltered(){
+        return $this->duration !== null && $this->duration < $this->filter_ms;
+    }
 }

@@ -73,13 +73,15 @@ class SonnetteController extends CommonController
         $em->persist($event);
     }
 
-    private function ring($em, SonnetteSetter $setter){
+    //$filter_ms : duree mini du passage pour faire sonner les listeners, 0 = tout de suite
+    private function ring($em, SonnetteSetter $setter, $filter_ms = 0){
         $now = new DateTime();
         $setter->last_ring = $now;
 
         $hist = new SonnetteHist();
         $hist->setter = $setter;
         $hist->datetime = $now;
+        $hist->filter_ms = $filter_ms;
         $em->persist($hist);
         $em->flush();
         return $hist;
@@ -126,6 +128,7 @@ class SonnetteController extends CommonController
     }
 
     //setter : un passage, incremente le compteur ; ses listeners sonnent a leur prochain appel
+    //(avec un filtre : seulement une fois la duree connue, voir api_ring_end)
     //http://localhost:8000/sonnette/api_ring?company=dizy&sonnette=portail
     #[Route(path: '/sonnette/api_ring', name: 'sonnette_api_ring')]
     public function apiRing(Request $request)
@@ -135,7 +138,7 @@ class SonnetteController extends CommonController
 
         $setter = $em->getRepository(SonnetteSetter::class)->getOrCreate($company, $request->query->get("sonnette"));
         $this->updateDevice($setter, $request);
-        $hist = $this->ring($em, $setter);
+        $hist = $this->ring($em, $setter, $setter->getActiveFilterMs());
 
         return new Response("\$SON;OK;".$hist->id);
     }
@@ -163,8 +166,7 @@ class SonnetteController extends CommonController
     }
 
     //setter : signale sa presence (date, wifi, version) sans sonner ; a appeler
-    //au moins toutes les 2 minutes pour rester affiche en ligne.
-    //Reponse "$SON;OK;<filtre>" : duree mini de coupure pour sonner (ms), 0 = sans filtre
+    //au moins toutes les 2 minutes pour rester affiche en ligne
     //http://localhost:8000/sonnette/api_is_alive?company=dizy&sonnette=portail&wifi=-60&v=1.0
     #[Route(path: '/sonnette/api_is_alive', name: 'sonnette_api_is_alive')]
     public function apiIsAlive(Request $request)
@@ -177,7 +179,7 @@ class SonnetteController extends CommonController
         $this->updateDevice($setter, $request);
         $em->flush();
 
-        return new Response("\$SON;OK;".$setter->getActiveFilterMs());
+        return new Response("\$SON;OK");
     }
 
     #[Route(path: '/silo/sonnettes', name: 'silo_sonnettes')]

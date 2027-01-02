@@ -47,8 +47,8 @@ class SonnetteSetter
     #[ORM\Column(type: 'datetime', nullable: true)]
     public $last_ring;
 
-    //filtre des passages courts, applique par le boitier : il ne sonne que si le signal
-    //est coupe au moins filter_ms (cumul sur le passage)
+    //filtre des passages courts, applique par le serveur : les listeners ne sonnent que si
+    //le signal est coupe au moins filter_ms (voir SonnetteHistRepository::countForSetter)
     #[ORM\Column(type: 'boolean', options: ['default' => false])]
     public $filter_on = false;
 
@@ -57,7 +57,7 @@ class SonnetteSetter
     #[Assert\Range(min: 100, max: 10000)]
     public $filter_ms = 500;
 
-    //duree mini envoyee au boitier (ms), 0 si le filtre est desactive
+    //duree mini pour sonner (ms), 0 si le filtre est desactive
     public function getActiveFilterMs(){
         return $this->filter_on ? (int) $this->filter_ms : 0;
     }

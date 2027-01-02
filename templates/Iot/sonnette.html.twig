@@ -68,6 +68,7 @@
                         {% if sonnette_hist.duration is not null %}
                         signal coupé : {{ (sonnette_hist.duration / 1000) | number_format(2, ',', ' ') }} s
                         <small class="text-muted">({{ sonnette_hist.cuts }} coupure{{ sonnette_hist.cuts > 1 ? 's' }})</small>
+                        {% if sonnette_hist.filtered %}<span class="badge badge-secondary">filtré</span>{% endif %}
                         {% endif %}
                     </div>
                 </div>

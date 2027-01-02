@@ -6,12 +6,22 @@ use DateTime;
 
 class SonnetteHistRepository extends \Doctrine\ORM\EntityRepository
 {
-    //nombre total de passages (demandes de sonnerie) pour ce setter
+    //delai (s), en plus du filtre, laisse au boitier pour envoyer la fin du passage :
+    //1 s pour constater la fin, puis l'envoi
+    const END_DELAY_S = 4;
+
+    //nombre de passages qui font sonner, pour ce setter. Un passage filtre compte quand sa
+    //duree est connue et suffisante, ou si sa fin n'est pas arrivee a temps (signal
+    //toujours coupe, ou envoi perdu) : dans le doute on sonne
     function countForSetter($setter){
+        $limit = new DateTime();
+        $limit->modify('-'.((int) ceil($setter->getActiveFilterMs() / 1000) + self::END_DELAY_S).' seconds');
         return (int) $this->createQueryBuilder('p')
             ->select('COUNT(p.id)')
             ->where('p.setter = :setter')
+            ->andWhere('p.filter_ms = 0 OR p.duration >= p.filter_ms OR (p.duration IS NULL AND p.datetime <= :limit)')
             ->setParameter('setter', $setter)
+            ->setParameter('limit', $limit)
             ->getQuery()->getSingleScalarResult();
     }
 
